@@ -54,7 +54,7 @@ def test_complaint_accepted_with_forwarded_channel(monkeypatch):
     fwd = MessageOriginChannel(type="channel", date=datetime.now(), message_id=42,
                                chat=Chat(id=-100, type="channel", username="bet_channel_uz"))
     m = msg(forward=fwd)
-    asyncio.run(bot.process(m, None, "complaint"))
+    asyncio.run(bot.process(m, None))
     reply = m._wait.edit_text.call_args.args[0]
     assert "№7" in reply and "Азартные игры и ставки" in reply
     assert seen[0]["channel"] == "bet_channel_uz" and seen[0]["url"] == "https://t.me/bet_channel_uz/42"
@@ -63,11 +63,11 @@ def test_complaint_accepted_with_forwarded_channel(monkeypatch):
 def test_complaint_merged_and_no_signs_uzbek(monkeypatch):
     monkeypatch.setattr(bot, "http", make_api({"case_id": 3, "merged": True, "categories": None}, []))
     m = msg(lang="uz")
-    asyncio.run(bot.process(m, None, "complaint"))
+    asyncio.run(bot.process(m, None))
     assert "№3" in m._wait.edit_text.call_args.args[0] and "allaqachon" in m._wait.edit_text.call_args.args[0]
     monkeypatch.setattr(bot, "http", make_api({"case_id": 4, "merged": False, "status": "clean", "categories": []}, []))
     m = msg()
-    asyncio.run(bot.process(m, None, "complaint"))
+    asyncio.run(bot.process(m, None))
     assert m._wait.edit_text.call_args.args[0] == bot.T["ru"]["accepted_no_signs"].format(id=4)
 
 
@@ -75,9 +75,9 @@ def test_daily_limit(monkeypatch):
     monkeypatch.setattr(bot, "http", make_api({"case_id": None, "merged": False, "categories": []}, []))
     monkeypatch.setattr(bot, "DAILY_LIMIT", 2)
     for _ in range(2):
-        asyncio.run(bot.process(msg(uid=9), None, "check"))
+        asyncio.run(bot.process(msg(uid=9), None))
     m = msg(uid=9)
-    asyncio.run(bot.process(m, None, "check"))
+    asyncio.run(bot.process(m, None))
     assert "лимит" in m.answer.call_args.args[0]
 
 
@@ -86,19 +86,12 @@ def test_api_down_message(monkeypatch):
         raise httpx.ConnectError("down")
     monkeypatch.setattr(bot, "http", httpx.AsyncClient(base_url="http://api", transport=httpx.MockTransport(boom)))
     m = msg()
-    asyncio.run(bot.process(m, None, "complaint"))
+    asyncio.run(bot.process(m, None))
     assert m._wait.edit_text.call_args.args[0] == bot.T["ru"]["api_down"]
 
 
-def test_check_result_offers_escalation_and_escalate_files_complaint(monkeypatch):
-    seen = []
-    monkeypatch.setattr(bot, "http", make_api({"case_id": 9, "merged": False, "status": "violation",
-                                               "categories": ["gambling"]}, seen))
-    m = msg(uid=42)
-    asyncio.run(bot.process(m, None, "check"))
-    kwargs = m._wait.edit_text.call_args.kwargs
-    assert "reply_markup" in kwargs and bot.T["ru"]["check_footer"] in m._wait.edit_text.call_args.args[0]
-    cb = SimpleNamespace(from_user=SimpleNamespace(id=42, language_code="ru"), answer=AsyncMock(), message=None)
-    asyncio.run(bot.escalate(cb, None))
-    assert seen and seen[0]["text"] == m.text           # та же реклама ушла жалобой
-    assert "№9" in m._wait.edit_text.call_args.args[0]
+
+def test_old_commands_explain_that_any_message_is_a_complaint():
+    m = msg(text="/check")
+    asyncio.run(bot.cmd_how(m))
+    assert m.answer.call_args.args[0] == bot.T["ru"]["how"]

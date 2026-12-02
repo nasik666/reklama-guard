@@ -12,7 +12,7 @@ import {
   StatusBadge,
   ViolationList,
 } from "../components/ui";
-import { fmtDate, fmtDateTime, useCategoryName, useSession, useStrings } from "../session";
+import { fmtDate, fmtDateTime, useCategoryName, useIsChief, useSession, useStrings } from "../session";
 
 function MediaView({ id, kind, sensitive }: { id: number; kind: "image" | "video"; sensitive: boolean }) {
   const s = useStrings();
@@ -39,12 +39,11 @@ function MediaView({ id, kind, sensitive }: { id: number; kind: "image" | "video
 
 function DeleteCase({ id }: { id: number }) {
   const s = useStrings();
-  const { inspector } = useSession();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [reason, setReason] = useState("spam");
   const del = useMutation({
-    mutationFn: () => api.deleteCase(id, { inspector: inspector.trim(), reason }),
+    mutationFn: () => api.deleteCase(id, reason),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["cases"] });
       void qc.invalidateQueries({ queryKey: ["stats"] });
@@ -60,7 +59,7 @@ function DeleteCase({ id }: { id: number }) {
       </select>
       <button
         type="button"
-        disabled={!inspector.trim() || del.isPending}
+        disabled={del.isPending}
         onClick={() => window.confirm(s.card.deleteConfirm) && del.mutate()}
         className="rounded-lg px-3 py-1.5 text-sm text-crit hover:bg-crit-bg disabled:opacity-50"
       >
@@ -74,7 +73,7 @@ function DeleteCase({ id }: { id: number }) {
 function DecisionPanel({ card }: { card: CaseCard }) {
   const s = useStrings();
   const name = useCategoryName();
-  const { inspector } = useSession();
+  const chief = useIsChief();
   const qc = useQueryClient();
   const c = card.case;
   const initial = c.final_categories ?? c.categories;
@@ -87,7 +86,6 @@ function DecisionPanel({ card }: { card: CaseCard }) {
     mutationFn: (action: string) =>
       api.decide(c.id, {
         action,
-        inspector: inspector.trim(),
         note: note.trim() || undefined,
         categories: action === "confirm" ? cats : undefined,
       }),
@@ -98,7 +96,6 @@ function DecisionPanel({ card }: { card: CaseCard }) {
       void qc.invalidateQueries({ queryKey: ["stats"] });
     },
   });
-  const noName = !inspector.trim();
   const btn = "rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50";
   return (
     <Card title={s.card.decision} right={<StateBadge state={c.state} />}>
@@ -133,12 +130,11 @@ function DecisionPanel({ card }: { card: CaseCard }) {
           className="w-full rounded-lg border border-line px-3 py-2"
         />
       </label>
-      {noName && <p className="mb-2 text-sm text-[#9a6a00]">▲ {s.card.needName}</p>}
       <div className="flex flex-wrap gap-2">
         {c.state !== "confirmed" && (
           <button
             type="button"
-            disabled={noName || decide.isPending || cats.length === 0}
+            disabled={decide.isPending || cats.length === 0}
             onClick={() => decide.mutate("confirm")}
             className={`${btn} bg-crit text-white hover:brightness-95`}
           >
@@ -148,7 +144,7 @@ function DecisionPanel({ card }: { card: CaseCard }) {
         {c.state !== "rejected" && (
           <button
             type="button"
-            disabled={noName || decide.isPending}
+            disabled={decide.isPending}
             onClick={() => decide.mutate("reject")}
             className={`${btn} border border-line bg-white hover:bg-slate-50`}
           >
@@ -158,7 +154,7 @@ function DecisionPanel({ card }: { card: CaseCard }) {
         {c.state !== "expert" && (
           <button
             type="button"
-            disabled={noName || decide.isPending}
+            disabled={decide.isPending}
             onClick={() => decide.mutate("expert")}
             className={`${btn} border border-line bg-white hover:bg-slate-50`}
           >
@@ -168,7 +164,7 @@ function DecisionPanel({ card }: { card: CaseCard }) {
         {c.state !== "new" && (
           <button
             type="button"
-            disabled={noName || decide.isPending}
+            disabled={decide.isPending}
             onClick={() => decide.mutate("reopen")}
             className={`${btn} text-brand-800 hover:bg-brand-50`}
           >
@@ -177,19 +173,19 @@ function DecisionPanel({ card }: { card: CaseCard }) {
         )}
       </div>
       {decide.error && <div className="mt-3"><ErrorBox error={decide.error} /></div>}
-      <DeleteCase id={c.id} />
+      {chief && <DeleteCase id={c.id} />}
     </Card>
   );
 }
 
 function WarningPanel({ card }: { card: CaseCard }) {
   const s = useStrings();
-  const { inspector, lang: uiLang } = useSession();
+  const { lang: uiLang } = useSession();
   const qc = useQueryClient();
   const [lang, setLang] = useState<"uz" | "ru">(uiLang === "ru" ? "ru" : "uz");
   const [copied, setCopied] = useState<number | null>(null);
   const gen = useMutation({
-    mutationFn: () => api.warning(card.case.id, { lang, inspector: inspector.trim() }),
+    mutationFn: () => api.warning(card.case.id, lang),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["case", card.case.id] }),
   });
   const confirmed = card.case.state === "confirmed";
@@ -214,7 +210,7 @@ function WarningPanel({ card }: { card: CaseCard }) {
           </select>
           <button
             type="button"
-            disabled={gen.isPending || !inspector.trim()}
+            disabled={gen.isPending}
             onClick={() => gen.mutate()}
             className="rounded-lg bg-brand-700 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
           >

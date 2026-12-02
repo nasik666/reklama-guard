@@ -23,6 +23,10 @@ from .schema import AnalysisResult
 from .store import Store, text_hash
 
 log = logging.getLogger("reklama.monitor")
+
+
+class BudgetExceeded(Exception):
+    """Дневной лимит разборов AI-юриста исчерпан."""
 COMPLAINTS_DIR = Path(__file__).resolve().parent.parent / "data" / "complaints"
 
 
@@ -87,6 +91,23 @@ class Monitor:
             aid = self.store.save_analysis(post["id"], "full", res)
             rep.cases += self.store.upsert_case(post["id"], aid, res) is not None
         return rep
+
+    def review(self, post_id: str, actor: str, daily_limit: int) -> int:
+        """Инспектор открыл пост в ленте: AI-юрист проверяет его сейчас (если ещё не проверял), появляется кейс.
+        Дневной лимит разборов защищает бюджет LLM. Возвращает id кейса."""
+        post = self.store.get_post(post_id)
+        if post is None:
+            raise KeyError(post_id)
+        case_id = self.store.case_for_post(post_id)
+        if case_id is not None and self.store.has_full_analysis(post_id):
+            return case_id
+        if self.full.llm is not None and self.store.ai_reviews_today() >= daily_limit:
+            raise BudgetExceeded(daily_limit)
+        res = self._run_static(self.full, post)
+        aid = self.store.save_analysis(post_id, "full", res)
+        case_id = self.store.upsert_case(post_id, aid, res, origin="monitoring", force=True, actor=actor)
+        self.store.log(actor, "ai_review", case_id, model=res.llm_model)
+        return case_id
 
     @staticmethod
     def _safe(analyzer: Analyzer, post: dict) -> AnalysisResult | None:

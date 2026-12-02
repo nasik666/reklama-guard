@@ -1,0 +1,208 @@
+"""API с авторизацией: роли, лента с проверкой AI при открытии, источники, сборщик, жалобы по служебному ключу."""
+
+import io
+import sqlite3
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import httpx
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from reklama.crawler import Crawler, html_text  # noqa: E402
+from reklama.llm import LLMResult, LLMViolation  # noqa: E402
+from reklama.pipeline import Analyzer  # noqa: E402
+from reklama.store import Store  # noqa: E402
+from reklama.telegram_web import parse_page, parse_views  # noqa: E402
+
+KEY = {"X-Service-Key": "test-key"}
+POSTS = [
+    {"id": "p1", "channel": "ch_a", "text": "Mostbet: sport stavka qiling! Bonus 200%. Yozing @bet_admin_uz"},
+    {"id": "p2", "channel": "ch_b", "text": "1xBet — ставки на футбол, бонус новичкам. Пиши @bet_admin_uz"},
+    {"id": "p3", "channel": "ch_a", "text": "Сегодня в Ташкенте солнечно, до +12 градусов."},
+]
+
+
+@pytest.fixture
+def app_env(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("REKLAMA_DB", str(tmp_path / "api.db"))
+    monkeypatch.setenv("REKLAMA_USE_LLM", "0")
+    monkeypatch.setenv("REKLAMA_SERVICE_KEY", "test-key")
+    monkeypatch.setenv("REKLAMA_CRAWLER", "0")
+    monkeypatch.setenv("REKLAMA_ADMIN_PASSWORD", "admin-pass-1")
+    from apps.api import app, state
+
+    with TestClient(app) as boss:
+        assert boss.post("/auth/login", json={"username": "admin", "password": "admin-pass-1"}).status_code == 200
+        state["store"].create_user("ivan", "Иван Инспектор", "inspector", "inspector-pass-1")
+        worker = TestClient(app)
+        assert worker.post("/auth/login", json={"username": "ivan", "password": "inspector-pass-1"}).status_code == 200
+        anon = TestClient(app)
+        yield boss, worker, anon, state
+
+
+def test_auth_required_and_roles(app_env):
+    boss, worker, anon, _ = app_env
+    assert anon.get("/feed").status_code == 401
+    assert anon.post("/auth/login", json={"username": "admin", "password": "wrong"}).status_code == 401
+    assert worker.get("/auth/me").json()["role"] == "inspector"
+    assert worker.get("/users").status_code == 403                      # пользователи — только начальник
+    assert worker.post("/sources", json={"kind": "telegram", "target": "uyjoylar"}).status_code == 403
+    assert worker.post("/analyze", json={"text": "x"}).status_code == 403  # ручной анализ — начальник/служба
+    assert boss.get("/users").status_code == 200
+    assert boss.post("/auth/logout").status_code == 200 and boss.get("/feed").status_code == 401
+
+
+def test_chief_manages_users(app_env):
+    boss, _, anon, _ = app_env
+    boss.post("/auth/login", json={"username": "admin", "password": "admin-pass-1"})
+    u = boss.post("/users", json={"username": "olga", "full_name": "Ольга", "role": "inspector", "password": "olga-pass-12"}).json()
+    assert u["role"] == "inspector"
+    assert boss.post("/users", json={"username": "olga", "full_name": "x", "password": "olga-pass-12"}).status_code == 400
+    boss.patch(f"/users/{u['id']}", json={"active": False})
+    assert anon.post("/auth/login", json={"username": "olga", "password": "olga-pass-12"}).status_code == 401
+    me = boss.get("/auth/me").json()
+    assert boss.patch(f"/users/{me['id']}", json={"active": False}).status_code == 400  # себя не отключить
+
+
+def test_login_rate_limit(app_env):
+    _, _, anon, _ = app_env
+    for _ in range(5):
+        anon.post("/auth/login", json={"username": "ivan", "password": "nope"})
+    assert anon.post("/auth/login", json={"username": "ivan", "password": "inspector-pass-1"}).status_code == 429
+
+
+def test_feed_open_runs_ai_and_creates_case(app_env):
+    boss, worker, _, state = app_env
+    assert boss.post("/posts", json=POSTS).json() == {"added": 3}
+    found = worker.get("/feed?tab=found").json()
+    ids = [i["post_id"] for i in found["items"]]
+    assert "p1" in ids and "p3" not in ids                           # погода — не похоже на рекламу
+    assert found["items"][0]["prelim_categories"]                     # предварительная оценка без LLM
+    full = state["analyzer"]
+    full.llm = MagicMock(model="claude-opus-5-5")
+    full.llm.analyze.return_value = LLMResult(violations=[LLMViolation("gambling", "stavka", "ставки", [46], 0.9)],
+                                              is_ad=True, model="claude-opus-5-5")
+    try:
+        cid = worker.post("/feed/p1/open").json()["case_id"]
+        assert worker.post("/feed/p1/open").json()["case_id"] == cid and full.llm.analyze.call_count == 1  # AI один раз
+    finally:
+        full.llm = None
+    card = worker.get(f"/cases/{cid}").json()
+    assert card["analysis"]["status"] == "violation" and card["analysis_meta"]["stage"] == "full"
+    assert any(a["action"] == "ai_review" and a["actor"] == "Иван Инспектор" for a in card["audit"])
+    assert worker.get("/feed?tab=checked").json()["total"] == 1
+    r = worker.post(f"/cases/{cid}/decision", json={"action": "confirm"}).json()
+    assert r["state"] == "confirmed" and r["decided_by"] == "Иван Инспектор"
+    assert worker.request("DELETE", f"/cases/{cid}", json={"reason": "spam"}).status_code == 403  # удаляет только начальник
+    assert boss.request("DELETE", f"/cases/{cid}", json={"reason": "test"}).json() == {"deleted": cid}
+
+
+def test_open_clean_post_still_creates_case(app_env):
+    boss, worker, _, _ = app_env
+    boss.post("/posts", json=POSTS)
+    cid = worker.post("/feed/p3/open").json()["case_id"]
+    assert worker.get(f"/cases/{cid}").json()["case"]["ai_status"] == "clean"
+
+
+def test_ai_daily_limit(app_env, monkeypatch):
+    boss, worker, _, state = app_env
+    import apps.api as api
+    boss.post("/posts", json=POSTS)
+    monkeypatch.setattr(api, "AI_DAILY_LIMIT", 0)
+    state["analyzer"].llm = MagicMock(model="m")
+    try:
+        assert worker.post("/feed/p1/open").status_code == 429
+    finally:
+        state["analyzer"].llm = None
+
+
+def test_complaints_need_service_key_and_media(app_env):
+    _, worker, anon, _ = app_env
+    from PIL import Image
+    assert anon.post("/complaints", json={"text": "Казино бонус"}).status_code == 401
+    buf = io.BytesIO()
+    Image.new("RGB", (30, 30), (200, 30, 30)).save(buf, format="PNG")
+    r = anon.post("/complaints/image", headers=KEY, files={"file": ("a.png", buf.getvalue(), "image/png")},
+                  data={"text": "Mostbet bonus 200%", "channel": "bet_uz", "url": "https://t.me/bet_uz/5"}).json()
+    cid = r["case_id"]
+    card = worker.get(f"/cases/{cid}").json()
+    assert card["post"]["channel"] == "bet_uz" and card["post"]["media_kind"] == "image"
+    assert worker.get(f"/cases/{cid}/media").headers["content-type"].startswith("image/")
+    assert anon.get(f"/cases/{cid}/media").status_code == 401
+    db = worker.get("/health").json()["db"]
+    with sqlite3.connect(db) as c:
+        c.execute("UPDATE posts SET photo_path='/etc/hosts' WHERE id=(SELECT post_id FROM cases WHERE id=?)", (cid,))
+    assert worker.get(f"/cases/{cid}/media").status_code == 404
+    assert worker.get("/feed?tab=complaints").json()["total"] == 1
+    big = [{"text": "x", "use_llm": True}] * 51
+    assert anon.post("/analyze/batch", headers=KEY, json=big).status_code == 413
+
+
+def test_sources_crud_by_chief(app_env):
+    boss, worker, _, _ = app_env
+    s = boss.post("/sources", json={"kind": "telegram", "target": "https://t.me/s/uyjoylar", "interval_min": 15}).json()
+    assert s["target"] == "uyjoylar"
+    assert boss.post("/sources", json={"kind": "telegram", "target": "@uyjoylar"}).status_code == 400   # дубль
+    assert boss.post("/sources", json={"kind": "web", "target": "bank.uz/aksiya"}).status_code == 400  # без схемы
+    assert worker.get("/sources").json()[0]["target"] == "uyjoylar"
+    assert boss.patch(f"/sources/{s['id']}", json={"active": False}).json()["active"] == 0
+
+
+# ---------- сборщик ----------
+TG_HTML = """<html><head><meta property="og:title" content="UyJoylar.uz"></head><body>
+<div class="tgme_widget_message text_not_supported_wrap js-widget_message" data-post="uyjoylar/101">
+ <a class="tgme_widget_message_photo_wrap" style="width:400px;background-image:url('https://cdn.example/p101.jpg')"></a>
+ <div class="tgme_widget_message_text js-message_text">Kvartira 62 000 $ dan<br/>Chilonzor, +998 90 111 22 33</div>
+ <span class="tgme_widget_message_views">50.3K</span><time datetime="2026-12-01T10:00:00+00:00"></time></div>
+<div class="tgme_widget_message js-widget_message" data-post="uyjoylar/102">
+ <video src="https://cdn.example/v102.mp4"></video>
+ <div class="tgme_widget_message_text">Yangi uylar, narxi 800 mln so'm</div><time datetime="2026-12-02T10:00:00+00:00"></time></div>
+</body></html>"""
+
+
+def test_parse_telegram_page():
+    title, posts = parse_page(TG_HTML)
+    assert title == "UyJoylar.uz" and [p["id"] for p in posts] == [101, 102]
+    assert posts[0]["photo"] == "https://cdn.example/p101.jpg" and posts[0]["views"] == 50300
+    assert "\n" in posts[0]["text"] and posts[1]["video"] == "https://cdn.example/v102.mp4"
+    assert parse_views("1.2M") == 1_200_000 and parse_views("abc") is None
+
+
+def test_crawler_telegram_web_rss(tmp_path):
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "t.me":
+            return httpx.Response(200, text=TG_HTML if "before" not in str(req.url) else "<html></html>")
+        if req.url.path.endswith(".jpg"):
+            return httpx.Response(200, content=b"\xff\xd8jpeg", headers={"content-type": "image/jpeg"})
+        if req.url.path == "/rss":
+            return httpx.Response(200, content=b"""<rss><channel><item><title>Kredit 0% foizsiz!</title>
+                <link>https://bank.example/a1</link><description>Faqat bugun, shoshiling</description></item></channel></rss>""")
+        return httpx.Response(200, text="<html><title>Aksiyalar</title><body><nav>menu</nav><p>Kredit 0% foizsiz, "
+                                         "boshlang'ich to'lovsiz! Narxi 5 000 000 so'm</p></body></html>")
+    store = Store(tmp_path / "c.db")
+    cr = Crawler(store, Analyzer(ml_path=None, use_llm=False), media_dir=tmp_path / "media",
+                 client=httpx.Client(transport=httpx.MockTransport(handler)))
+    tg = store.add_source("telegram", "uyjoylar", None, 30, "t")
+    web = store.add_source("web", "https://bank.example/aksiya", None, 30, "t")
+    rss = store.add_source("rss", "https://bank.example/rss", None, 30, "t")
+    assert cr.run_source(tg) == (2, "ok: +2")
+    assert cr.run_source(store.get_source(tg["id"]))[0] == 0               # повторно — без дублей
+    p = store.get_post("tg-uyjoylar-101")
+    assert p["views"] == 50300 and Path(p["photo_path"]).exists() and p["ad_score"] >= 2
+    assert store.get_post("tg-uyjoylar-102")["media_url"].endswith(".mp4")
+    assert store.get_source(tg["id"])["title"] == "UyJoylar.uz"
+    assert cr.run_source(web)[0] == 1 and cr.run_source(store.get_source(web["id"]))[0] == 0  # страница не менялась
+    assert cr.run_source(rss)[0] == 1
+    feed = store.feed("found")
+    assert feed["total"] >= 3 and any("foreign_currency_price" in i["prelim_categories"] for i in feed["items"])
+    assert store.due_sources() == []                                       # все только что обойдены
+
+
+def test_html_text_skips_nav_and_scripts():
+    title, text = html_text("<title>T</title><nav>menu</nav><script>x=1</script><p>Hello</p><p>World</p>")
+    assert title == "T" and "menu" not in text and "x=1" not in text and "Hello" in text

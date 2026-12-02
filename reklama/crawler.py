@@ -1,0 +1,208 @@
+"""Сборщик 24/7: обходит источники по расписанию и складывает найденные посты в ленту.
+
+Каждый новый пост сразу получает бесплатную предварительную оценку: «похоже на рекламу» (adsignals) и
+правила + ML (stage=prelim). AI-юрист (LLM) не вызывается — он запускается, когда инспектор открывает пост.
+
+Источники:
+  telegram — публичный канал через t.me/s/ (без аккаунта); первое фото поста скачивается как доказательство
+  web      — страница сайта (акции банка, раздел рекламы СМИ): новый пост, когда меняется текст страницы
+  rss      — RSS/Atom-лента
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+import threading
+import time
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+from pathlib import Path
+
+import httpx
+
+from .adsignals import ad_signals
+from .pipeline import Analyzer
+from .store import Store
+from .telegram_web import fetch_channel
+
+log = logging.getLogger("reklama.crawler")
+MEDIA_DIR = Path(__file__).resolve().parent.parent / "data" / "tg_photos"
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+UA = {"User-Agent": "Mozilla/5.0 (compatible; ReklamaGuard/0.3; regulator ad monitoring prototype)"}
+
+
+class _TextExtractor(HTMLParser):
+    SKIP = {"script", "style", "noscript", "nav", "footer", "header", "svg"}
+
+    def __init__(self):
+        super().__init__()
+        self.parts: list[str] = []
+        self.title = ""
+        self._skip = 0
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self._skip += 1
+        if tag == "title":
+            self._in_title = True
+        if tag in ("p", "div", "li", "h1", "h2", "h3", "br", "tr"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+        if tag == "title":
+            self._in_title = False
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        elif not self._skip:
+            self.parts.append(data)
+
+
+def html_text(html: str) -> tuple[str, str]:
+    p = _TextExtractor()
+    p.feed(html)
+    text = re.sub(r"[ \t\r\f\v]+", " ", "".join(p.parts))
+    text = re.sub(r"\n\s*\n+", "\n", text).strip()
+    return p.title.strip(), text
+
+
+def _sha(s: str) -> str:
+    return hashlib.sha256(s.encode()).hexdigest()[:16]
+
+
+class Crawler:
+    def __init__(self, store: Store, prelim: Analyzer, media_dir: Path = MEDIA_DIR, client: httpx.Client | None = None):
+        self.store, self.prelim, self.media_dir = store, prelim, media_dir
+        self.client = client or httpx.Client(headers=UA, timeout=20, follow_redirects=True)
+        self.lock = threading.Lock()
+
+    # ---------- общий путь: новый пост -> лента ----------
+    def _ingest(self, src: dict, rows: list[dict]) -> int:
+        fresh = []
+        for r in rows:
+            if self.store.get_post(r["id"]) is not None:
+                continue
+            score, _ = ad_signals(r["text"], r.get("channel"))
+            r.update(source_id=src["id"], ad_score=score)
+            fresh.append(r)
+        if not fresh:
+            return 0
+        self.store.add_posts(fresh)
+        for r in fresh:  # предварительная оценка — бесплатно, без LLM
+            res = self.prelim.analyze(r["text"], source=r.get("source"), channel=r.get("channel"), use_llm=False)
+            self.store.save_analysis(r["id"], "prelim", res)
+        return len(fresh)
+
+    def _download_photo(self, url: str, name: str) -> str | None:
+        try:
+            r = self.client.get(url)
+            if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/") \
+                    or len(r.content) > MAX_PHOTO_BYTES:
+                return None
+            self.media_dir.mkdir(parents=True, exist_ok=True)
+            path = self.media_dir / f"{name}.jpg"
+            path.write_bytes(r.content)
+            return str(path)
+        except httpx.HTTPError:
+            return None
+
+    # ---------- источники ----------
+    def crawl_telegram(self, src: dict, pages: int = 1) -> int:
+        ch = src["target"]
+        rows, before = [], None
+        for _ in range(pages):
+            title, posts = fetch_channel(self.client, ch, before)
+            if title and not src.get("title"):
+                self.store.update_source(src["id"], "crawler", title=title)
+            if not posts:
+                break
+            for p in posts:
+                pid = f"tg-{ch}-{p['id']}"
+                if not p["text"] and not p["photo"] and not p["video"]:
+                    continue
+                if self.store.get_post(pid) is not None:
+                    continue
+                photo = self._download_photo(p["photo"], f"{ch}_{p['id']}") if p["photo"] else None
+                rows.append({"id": pid, "text": p["text"] or "[медиа без подписи]", "source": "telegram", "channel": ch,
+                             "url": f"https://t.me/{p['post']}", "date": p["date"], "views": p["views"],
+                             "photo": photo, "media_url": p["video"], "has_photo": bool(p["photo"] or p["video"])})
+            before = min(p["id"] for p in posts)
+        return self._ingest(src, rows)
+
+    def crawl_web(self, src: dict) -> int:
+        r = self.client.get(src["target"])
+        r.raise_for_status()
+        title, text = html_text(r.text)
+        if title and not src.get("title"):
+            self.store.update_source(src["id"], "crawler", title=title[:120])
+        text = text[:6000]
+        if len(text) < 40:
+            return 0
+        row = {"id": f"web-{src['id']}-{_sha(text)}", "text": text, "source": "web", "channel": None,
+               "url": src["target"], "date": None}
+        return self._ingest(src, [row])
+
+    def crawl_rss(self, src: dict) -> int:
+        r = self.client.get(src["target"])
+        r.raise_for_status()
+        root = ET.fromstring(r.content)  # данные ленты, не код; внешние сущности ElementTree не загружает
+        items = root.findall(".//item") or root.findall(".//{http://www.w3.org/2005/Atom}entry")
+        rows = []
+        for it in items[:50]:
+            get = lambda *tags: next((t.text for tag in tags if (t := it.find(tag)) is not None and t.text), "")  # noqa: E731
+            link = get("link") or (it.find("{http://www.w3.org/2005/Atom}link").get("href", "")
+                                   if it.find("{http://www.w3.org/2005/Atom}link") is not None else "")
+            body = html_text(get("description", "{http://www.w3.org/2005/Atom}summary"))[1]
+            text = f"{get('title', '{http://www.w3.org/2005/Atom}title')}\n{body}".strip()
+            if len(text) < 20:
+                continue
+            rows.append({"id": f"rss-{src['id']}-{_sha(link or text)}", "text": text[:6000], "source": "web", "channel": None,
+                         "url": link or src["target"], "date": get("pubDate", "{http://www.w3.org/2005/Atom}updated") or None})
+        return self._ingest(src, rows)
+
+    def run_source(self, src: dict) -> tuple[int, str]:
+        first = not src.get("last_run_at")
+        try:
+            with self.lock:
+                if src["kind"] == "telegram":
+                    added = self.crawl_telegram(src, pages=3 if first else 1)
+                elif src["kind"] == "web":
+                    added = self.crawl_web(src)
+                else:
+                    added = self.crawl_rss(src)
+            status = f"ok: +{added}"
+        except Exception as e:  # один сломанный источник не должен останавливать остальные
+            added, status = 0, f"error: {type(e).__name__}: {str(e)[:120]}"
+            log.warning("source %s failed: %s", src["target"], e)
+        self.store.mark_source_run(src["id"], status, added)
+        return added, status
+
+    def run_due(self) -> list[tuple[int, int, str]]:
+        out = []
+        for src in self.store.due_sources():
+            added, status = self.run_source(src)
+            out.append((src["id"], added, status))
+            time.sleep(1)  # вежливая пауза между источниками
+        return out
+
+
+def start_background(crawler: Crawler, every_sec: int = 60) -> threading.Event:
+    """Фоновый поток: раз в минуту обходит источники, у которых подошло время. Возвращает событие остановки."""
+    stop = threading.Event()
+
+    def loop():
+        while not stop.is_set():
+            try:
+                crawler.run_due()
+            except Exception:
+                log.exception("crawler loop failed")
+            stop.wait(every_sec)
+
+    threading.Thread(target=loop, name="crawler", daemon=True).start()
+    return stop

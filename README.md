@@ -7,6 +7,21 @@
 Она находит признаки нарушений **Закона РУз «О рекламе» (ЗРУ-776)** и для каждого признака показывает категорию,
 статью закона, цитату-доказательство и уверенность.
 
+## Как работает продукт (с 2 декабря 2026)
+
+1. **Сборщик 24/7** обходит источники: публичные Telegram-каналы через `t.me/s/` (без аккаунта), страницы сайтов, RSS.
+   Список источников ведёт начальник на странице «Источники». Сейчас подключены 15 каналов: недвижимость (в том числе каналы,
+   названные Комитетом), маркетплейсы, банк, блогеры.
+2. Каждый новый пост сразу получает **бесплатную предварительную оценку**: «похоже на рекламу» и признаки по правилам и ML.
+3. **Лента** показывает найденное, сверху самое рискованное. **AI-юрист проверяет пост, когда инспектор его открывает**
+   (кнопка «Проверить AI-юристом»): платим только за то, что реально смотрим, плюс дневной лимит.
+4. Инспектор принимает решение, формирует черновик предупреждения. **Жалобы граждан** из бота попадают в ту же ленту.
+5. **Аккаунты:** начальник (всё) и инспекторы (работа с кейсами). Самопроверки для бизнеса больше нет.
+6. **ТВ** — план в [docs/research/tv_monitoring.md](docs/research/tv_monitoring.md): доля рекламы и громкость по ст. 27 меряются без AI.
+
+Первый вход: `python scripts/create_user.py --username admin --full-name "Начальник" --role chief`.
+В `.env` нужен `REKLAMA_SERVICE_KEY` (общий секрет API и бота) и, по желанию, `REKLAMA_AI_DAILY_LIMIT` (по умолчанию 150).
+
 ## Архитектура
 
 ```
@@ -91,7 +106,7 @@ uvicorn apps.api:app --reload --port 8000                        # http://localh
 python scripts/monitor.py --input data/raw_telegram.jsonl --limit 500   # посты → SQLite → Haiku → Opus → кейсы
 cd frontend && npm install && npm run dev                       # кабинет инспектора: http://localhost:5173 (нужен запущенный API)
 streamlit run apps/dashboard.py                                  # дашборд (старый, на Streamlit)
-TELEGRAM_BOT_TOKEN=... python apps/bot.py                        # бот: /complaint — жалоба → кейс инспектору, /check — самопроверка
+TELEGRAM_BOT_TOKEN=... python apps/bot.py                        # бот: любое сообщение — жалоба → кейс в ленте инспектора
 python scripts/scenarios.py make && python scripts/scenarios.py run   # 26 тестовых сценариев через API (docs/TEST_SCENARIOS.md)
 ```
 
@@ -100,7 +115,7 @@ python scripts/scenarios.py make && python scripts/scenarios.py run   # 26 те�
 Без ключа или с `REKLAMA_USE_LLM=0` работают только правила и ML.
 
 ```bash
-curl -s localhost:8000/analyze -H 'content-type: application/json' \
+curl -s localhost:8000/analyze -H "X-Service-Key: $REKLAMA_SERVICE_KEY" -H 'content-type: application/json' \
   -d '{"text":"Kuniga 500 000 so'"'"'m ishlang! Sarmoyasiz, kafolatlangan daromad."}' | jq
 ```
 
@@ -210,7 +225,7 @@ python scripts/evaluate.py --data data/test.jsonl --configs rules ml rules+ml fu
 ```
 reklama/   taxonomy · normalize · rules · ml · llm · law · pipeline · schema · data · entities · store · monitor · warning
 apps/      api (FastAPI) · bot (aiogram) · dashboard · labeler (Streamlit) · format
-frontend/  React + Vite: очередь кейсов · карточка · аналитика · связи · самопроверка (RU / UZ / ЎЗ)
+frontend/  React + Vite: вход · лента · карточка кейса · аналитика · связи · источники · пользователи (RU / UZ / ЎЗ)
 scripts/   build_law · train · evaluate · gen_synthetic · collect_telegram · monitor
 docs/      ARCHITECTURE · API · ROADMAP
 law/       zru776_ru.json — 53 статьи ЗРУ-776 (lex.uz, обновить: python scripts/build_law.py)

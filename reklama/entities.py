@@ -65,6 +65,7 @@ def extract_entities(text: str, own_channel: str | None = None) -> list[Entity]:
         if any(s <= m.start() < e for s, e in tg_spans + ig_spans):
             continue
         dom = m.group(1).lower()
-        if dom not in _SKIP_DOMAINS and not dom.endswith(".gov.uz"):
+        own_site = bool(own) and re.sub(r"[^a-z0-9]", "", dom.split(".")[0]) == re.sub(r"[^a-z0-9]", "", own)
+        if dom not in _SKIP_DOMAINS and not dom.endswith(".gov.uz") and not own_site:
             add("domain", dom, m.group(0))
     return list(out.values())

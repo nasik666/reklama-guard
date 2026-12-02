@@ -96,23 +96,27 @@ export function HighlightedText({ text, result }: { text: string; result: Analys
     }
   }
   spans.sort((a, b) => a.s - b.s || b.e - a.e);
+  // позиции посчитаны в Python по символам (code points); в JS эмодзи занимают 2 единицы UTF-16,
+  // поэтому режем по массиву символов, иначе подсветка съезжает после каждого эмодзи
+  const chars = Array.from(text);
+  const cut = (a: number, b?: number) => chars.slice(a, b).join("");
   const out: ReactNode[] = [];
   let pos = 0;
   for (const sp of spans) {
     if (sp.s < pos) continue; // пересечения пропускаем
-    out.push(text.slice(pos, sp.s));
+    out.push(cut(pos, sp.s));
     out.push(
       <mark
         key={`${sp.s}-${sp.cat}`}
         title={name(sp.cat)}
         className={`rounded px-0.5 text-ink ${sp.status === "violation" ? "bg-[#fbd0d0]" : "bg-[#ffe7a3]"}`}
       >
-        {text.slice(sp.s, sp.e)}
+        {cut(sp.s, sp.e)}
       </mark>,
     );
     pos = sp.e;
   }
-  out.push(text.slice(pos));
+  out.push(cut(pos));
   return <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{out}</div>;
 }
 

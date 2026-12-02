@@ -1,13 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { api, type Category } from "./api";
+import { api, ApiError, type Category, type Me } from "./api";
 import { latToCyr, STRINGS, type Lang, type Strings } from "./i18n";
 
 interface Session {
   lang: Lang;
   setLang: (l: Lang) => void;
-  inspector: string;
-  setInspector: (n: string) => void;
 }
 
 const Ctx = createContext<Session | null>(null);
@@ -22,17 +20,12 @@ function stored(key: string, fallback: string): string {
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => stored("rg.lang", "ru") as Lang);
-  const [inspector, setInspectorState] = useState(() => stored("rg.inspector", ""));
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
     localStorage.setItem("rg.lang", l);
     document.documentElement.lang = l === "ru" ? "ru" : "uz";
   }, []);
-  const setInspector = useCallback((n: string) => {
-    setInspectorState(n);
-    localStorage.setItem("rg.inspector", n);
-  }, []);
-  const value = useMemo(() => ({ lang, setLang, inspector, setInspector }), [lang, setLang, inspector, setInspector]);
+  const value = useMemo(() => ({ lang, setLang }), [lang, setLang]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -40,6 +33,20 @@ export function useSession(): Session {
   const s = useContext(Ctx);
   if (!s) throw new Error("useSession outside SessionProvider");
   return s;
+}
+
+/** Кто вошёл. 401 — не вошёл (покажем страницу входа). */
+export function useMe() {
+  return useQuery<Me, Error>({
+    queryKey: ["me"],
+    queryFn: api.me,
+    retry: (n, e) => !(e instanceof ApiError && e.status === 401) && n < 1,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useIsChief(): boolean {
+  return useMe().data?.role === "chief";
 }
 
 export function useStrings(): Strings {

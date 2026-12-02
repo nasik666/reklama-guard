@@ -1,18 +1,30 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { StrictMode } from "react";
+import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Link } from "react-router";
 import { RouterProvider } from "react-router/dom";
+import { ApiError } from "./api";
 import { Layout } from "./components/Layout";
+import { Loading } from "./components/ui";
 import "./index.css";
 import { CasePage } from "./pages/CasePage";
-import { CheckPage } from "./pages/CheckPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { FeedPage } from "./pages/FeedPage";
 import { LinksPage } from "./pages/LinksPage";
-import { QueuePage } from "./pages/QueuePage";
-import { SessionProvider, useStrings } from "./session";
+import { LoginPage } from "./pages/LoginPage";
+import { SourcesPage } from "./pages/SourcesPage";
+import { UsersPage } from "./pages/UsersPage";
+import { SessionProvider, useMe, useStrings } from "./session";
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
+const queryClient: QueryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+  queryCache: new QueryCache({
+    // сессия истекла или пользователя отключили — любой 401 возвращает на страницу входа
+    onError: (e, query) => {
+      if (e instanceof ApiError && e.status === 401 && query.queryKey[0] !== "me") void queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+  }),
+});
 
 function NotFound() {
   const s = useStrings();
@@ -23,15 +35,29 @@ function NotFound() {
   );
 }
 
+/** Без входа — страница логина; любой 401 из API возвращает сюда (сессия истекла). */
+function AuthGate({ children }: { children: ReactNode }) {
+  const me = useMe();
+  if (me.isPending) return <div className="p-10"><Loading /></div>;
+  if (me.error instanceof ApiError && me.error.status === 401) return <LoginPage />;
+  if (me.error) return <LoginPage />;
+  return <>{children}</>;
+}
+
 const router = createBrowserRouter([
   {
-    element: <Layout />,
+    element: (
+      <AuthGate>
+        <Layout />
+      </AuthGate>
+    ),
     children: [
-      { path: "/", element: <QueuePage /> },
+      { path: "/", element: <FeedPage /> },
       { path: "/cases/:id", element: <CasePage /> },
       { path: "/dashboard", element: <DashboardPage /> },
       { path: "/links", element: <LinksPage /> },
-      { path: "/check", element: <CheckPage /> },
+      { path: "/sources", element: <SourcesPage /> },
+      { path: "/users", element: <UsersPage /> },
       { path: "*", element: <NotFound /> },
     ],
   },

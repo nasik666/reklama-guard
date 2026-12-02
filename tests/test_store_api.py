@@ -130,53 +130,6 @@ def test_complaint_creates_case_and_merges_duplicates(store):
     assert case["complaints"] == 2 and case["origin"] == "complaint"
 
 
-# ---------- API ----------
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    monkeypatch.setenv("REKLAMA_DB", str(tmp_path / "api.db"))
-    monkeypatch.setenv("REKLAMA_USE_LLM", "0")
-    from apps.api import app
-
-    with TestClient(app) as c:
-        yield c
-
-
-def test_api_end_to_end(client):
-    assert client.get("/health").json()["llm"] is False
-    assert client.post("/posts", json=POSTS).json() == {"added": 4}
-    assert client.post("/monitor/run?limit=10").json()["started"] is True
-    for _ in range(100):
-        st = client.get("/monitor/status").json()
-        if not st["running"]:
-            break
-        time.sleep(0.05)
-    assert st["last"]["cases"] == 3
-    q = client.get("/cases").json()
-    assert q["total"] == 3
-    cid = q["items"][0]["id"]
-    card = client.get(f"/cases/{cid}").json()
-    assert card["post"]["id"] and card["analysis"]["violations"]
-    # черновик только после подтверждения
-    assert client.post(f"/cases/{cid}/warning", json={"inspector": "i1"}).status_code == 409
-    r = client.post(f"/cases/{cid}/decision", json={"action": "confirm", "inspector": "i1"})
-    assert r.status_code == 200 and r.json()["state"] == "confirmed"
-    assert client.post(f"/cases/{cid}/warning", json={"inspector": "i1"}).status_code == 503  # LLM выключена
-    s = client.get("/stats").json()
-    assert s["cases"] == 3 and s["by_state"]["confirmed"] == 1 and s["inspector_precision"] == 1.0
-    assert any(l["value"] == "bet_admin_uz" for l in client.get("/links").json())
-    assert client.get("/cases?state=bogus").status_code == 400
-    assert client.get("/cases/9999").status_code == 404
-
-
-def test_api_complaint_and_batch_limit(client):
-    r = client.post("/complaints", json={"text": "Mostbet bonus 200%, stavka qiling!"}).json()
-    assert r["case_id"] and r["status"] in ("violation", "review")
-    big = [{"text": "x", "use_llm": True}] * 51
-    assert client.post("/analyze/batch", json=big).status_code == 413
-
-
 def test_full_limit_backlog_is_not_lost(store):
     triage = Analyzer(ml_path=None, use_llm=False)
     full = Analyzer(ml_path=None, use_llm=False)
@@ -195,13 +148,6 @@ def test_llm_low_confidence_caps_at_review():
     an.llm = _mock_llm("claude-opus-5-5", [LLMViolation("misleading_claims", "Лучший подарок", "сомнительно", [5], 0.4)])
     res = an.analyze("Лучший подарок на Новый год — сертификат в наш спа-салон!")
     assert res.status == "review"
-
-
-def test_api_complaint_keeps_forwarded_channel(client):
-    r = client.post("/complaints", json={"text": "1xBet stavka qiling, bonus 200%!", "channel": "bet_uz",
-                                         "url": "https://t.me/bet_uz/5", "source": "telegram_bot"}).json()
-    card = client.get(f"/cases/{r['case_id']}").json()
-    assert card["post"]["channel"] == "bet_uz" and card["post"]["url"] == "https://t.me/bet_uz/5"
 
 
 # ---------- ст. 2: сфера действия закона ----------
@@ -255,25 +201,6 @@ def test_complaint_without_signs_still_reaches_inspector(store):
     assert case["ai_status"] == "review" and case["origin"] == "complaint" and case["complaints"] == 1
 
 
-def test_case_media_served_and_path_restricted(client, tmp_path):
-    import io, sqlite3
-    from PIL import Image
-    buf = io.BytesIO()
-    Image.new("RGB", (40, 40), (200, 30, 30)).save(buf, format="PNG")
-    r = client.post("/complaints/image", files={"file": ("ad.png", buf.getvalue(), "image/png")},
-                    data={"text": "Mostbet bonus 200%"}).json()
-    cid = r["case_id"]
-    assert client.get(f"/cases/{cid}").json()["post"]["media_kind"] == "image"
-    assert any(i["media_kind"] == "image" for i in client.get("/cases?state=all").json()["items"])
-    m = client.get(f"/cases/{cid}/media")
-    assert m.status_code == 200 and m.headers["content-type"].startswith("image/")
-    # подмена пути в базе на файл вне папок доказательств -> 404
-    db = client.get("/health").json()["db"]
-    with sqlite3.connect(db) as c:
-        c.execute("UPDATE posts SET photo_path='/etc/hosts' WHERE id=(SELECT post_id FROM cases WHERE id=?)", (cid,))
-    assert client.get(f"/cases/{cid}/media").status_code == 404
-
-
 def test_delete_case_removes_post_media_and_logs(store, tmp_path):
     an = Analyzer(ml_path=None, use_llm=False)
     r = Monitor(store, an, an).complaint("Казино Вулкан, бонус 200%")
@@ -291,14 +218,13 @@ def test_delete_case_removes_post_media_and_logs(store, tmp_path):
         store.delete_case(cid, "x", "other")
 
 
-def test_api_delete_case(client):
-    cid = client.post("/complaints", json={"text": "test"}).json()["case_id"]
-    assert client.request("DELETE", f"/cases/{cid}", json={"inspector": "i1", "reason": "test"}).json() == {"deleted": cid}
-    assert client.get(f"/cases/{cid}").status_code == 404
-
-
 def test_sensitive_flag_passes_through():
     an = Analyzer(ml_path=None, use_llm=False)
     an.llm = MagicMock()
     an.llm.analyze.return_value = LLMResult(violations=[], is_ad=False, sensitive=True, model="m")
     assert an.analyze("скриншот").sensitive_content is True
+
+
+def test_own_channel_site_is_not_advertiser_contact():
+    ents = {(e.kind, e.value) for e in extract_entities("Подробнее: UyJoylar.uz и jk-turkiston.uz", own_channel="uyjoylar")}
+    assert ents == {("domain", "jk-turkiston.uz")}

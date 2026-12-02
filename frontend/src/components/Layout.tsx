@@ -1,17 +1,24 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { NavLink, Outlet } from "react-router";
+import { api } from "../api";
 import { LANG_LABEL, type Lang } from "../i18n";
-import { useSession, useStrings } from "../session";
+import { useMe, useSession, useStrings } from "../session";
 
 const LANGS: Lang[] = ["ru", "uz", "uzc"];
 
 export function Layout() {
   const s = useStrings();
-  const { lang, setLang, inspector, setInspector } = useSession();
+  const { lang, setLang } = useSession();
+  const me = useMe().data;
+  const qc = useQueryClient();
+  const logout = useMutation({ mutationFn: api.logout, onSuccess: () => qc.clear() });
+  const chief = me?.role === "chief";
   const nav = [
-    { to: "/", label: s.nav.queue, end: true },
+    { to: "/", label: s.nav.feed, end: true },
     { to: "/dashboard", label: s.nav.dashboard },
     { to: "/links", label: s.nav.links },
-    { to: "/check", label: s.nav.check },
+    { to: "/sources", label: s.nav.sources },
+    ...(chief ? [{ to: "/users", label: s.nav.users }] : []),
   ];
   return (
     <div className="min-h-screen">
@@ -38,27 +45,22 @@ export function Layout() {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-3">
-            <label className="flex items-center gap-2 text-sm text-ink-2">
-              {s.inspector.label}
-              <input
-                value={inspector}
-                onChange={(e) => setInspector(e.target.value)}
-                placeholder={s.inspector.placeholder}
-                maxLength={100}
-                className="w-36 rounded-lg border border-line px-2 py-1 text-ink"
-              />
-            </label>
+            {me && (
+              <div className="text-right text-sm leading-tight">
+                <div className="font-medium">{me.full_name}</div>
+                <div className="text-xs text-ink-2">
+                  {s.auth.role[me.role]} · {s.feed.ai(me.ai_used_today, me.ai_daily_limit)}
+                </div>
+              </div>
+            )}
+            <button type="button" onClick={() => logout.mutate()}
+              className="rounded-lg border border-line px-2.5 py-1 text-sm text-ink-2 hover:bg-slate-100">
+              {s.auth.logout}
+            </button>
             <div className="flex overflow-hidden rounded-lg border border-line" role="group" aria-label="Language">
               {LANGS.map((l) => (
-                <button
-                  key={l}
-                  type="button"
-                  onClick={() => setLang(l)}
-                  aria-pressed={lang === l}
-                  className={`px-2.5 py-1 text-sm font-semibold ${
-                    lang === l ? "bg-brand-700 text-white" : "bg-white text-ink-2 hover:bg-slate-100"
-                  }`}
-                >
+                <button key={l} type="button" onClick={() => setLang(l)} aria-pressed={lang === l}
+                  className={`px-2.5 py-1 text-sm font-semibold ${lang === l ? "bg-brand-700 text-white" : "bg-white text-ink-2 hover:bg-slate-100"}`}>
                   {LANG_LABEL[l]}
                 </button>
               ))}

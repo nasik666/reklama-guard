@@ -45,7 +45,7 @@ export interface CaseRow {
   id: number;
   post_id: string;
   state: CaseState;
-  ai_status: "violation" | "review";
+  ai_status: Status;
   risk_score: number;
   priority: number;
   categories: string[];
@@ -170,13 +170,6 @@ export interface LinkPost {
   top_category: string | null;
 }
 
-export interface MonitorStatus {
-  running: boolean;
-  started_at: number | null;
-  pending: number;
-  last: { triaged?: number; full?: number; cases?: number; not_ads?: number; errors?: string[]; error?: string } | null;
-}
-
 export interface Health {
   ok: boolean;
   ml: boolean;
@@ -215,35 +208,107 @@ const qs = (params: Record<string, string | number | undefined | null>) => {
   return s ? `?${s}` : "";
 };
 
+export type Role = "chief" | "inspector";
+
+export interface Me {
+  id: number;
+  username: string;
+  full_name: string;
+  role: Role;
+  ai_used_today: number;
+  ai_daily_limit: number;
+}
+
+export interface User {
+  id: number;
+  username: string;
+  full_name: string;
+  role: Role;
+  active: number;
+  created_at: string;
+}
+
+export interface Source {
+  id: number;
+  kind: "telegram" | "web" | "rss";
+  target: string;
+  title: string | null;
+  interval_min: number;
+  active: number;
+  last_run_at: string | null;
+  last_status: string | null;
+  items_total: number;
+  posts: number;
+  ad_like: number;
+}
+
+export type FeedTab = "found" | "checked" | "complaints" | "expert" | "confirmed" | "rejected" | "all";
+
+export interface FeedItem {
+  post_id: string;
+  source: string | null;
+  source_kind: Source["kind"] | null;
+  source_title: string | null;
+  channel: string | null;
+  url: string | null;
+  date: string | null;
+  views: number | null;
+  ad_score: number;
+  collected_at: string;
+  snippet: string;
+  media_kind: "image" | "video" | null;
+  prelim_status: Status | null;
+  prelim_risk: number | null;
+  prelim_categories: string[];
+  case_id: number | null;
+  state: CaseState | null;
+  ai_status: Status | null;
+  risk_score: number | null;
+  categories: string[];
+  origin: "monitoring" | "complaint" | null;
+  complaints: number | null;
+}
+
+export interface Feed {
+  total: number;
+  items: FeedItem[];
+  counts: Record<FeedTab, number>;
+}
+
 export const api = {
+  me: () => request<Me>("/auth/me"),
+  login: (username: string, password: string) =>
+    request<Me>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+  logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   health: () => request<Health>("/health"),
   categories: () => request<Category[]>("/categories"),
-  stats: () => request<Stats>("/stats"),
-  cases: (f: { state?: string; category?: string; ai_status?: string; origin?: string; q?: string; limit?: number; offset?: number }) =>
-    request<{ total: number; items: CaseRow[] }>(`/cases${qs(f)}`),
+  stats: () => request<Stats & { sources: number; ai_used_today: number; ai_daily_limit: number }>("/stats"),
+  feed: (f: { tab: FeedTab; source_id?: number | null; q?: string; only_ads?: boolean; limit?: number }) =>
+    request<Feed>(`/feed${qs({ ...f, only_ads: f.only_ads === undefined ? undefined : String(f.only_ads) })}`),
+  openPost: (postId: string) => request<{ case_id: number }>(`/feed/${encodeURIComponent(postId)}/open`, { method: "POST" }),
   case: (id: number) => request<CaseCard>(`/cases/${id}`),
   mediaUrl: (id: number) => `/api/cases/${id}/media`,
-  decide: (id: number, body: { action: string; inspector: string; note?: string; categories?: string[] }) =>
+  decide: (id: number, body: { action: string; note?: string; categories?: string[] }) =>
     request<CaseRow>(`/cases/${id}/decision`, { method: "POST", body: JSON.stringify(body) }),
-  deleteCase: (id: number, body: { inspector: string; reason: string }) =>
-    request<{ deleted: number }>(`/cases/${id}`, { method: "DELETE", body: JSON.stringify(body) }),
-  warning: (id: number, body: { lang: "uz" | "ru"; inspector: string }) =>
+  deleteCase: (id: number, reason: string) =>
+    request<{ deleted: number }>(`/cases/${id}`, { method: "DELETE", body: JSON.stringify({ reason }) }),
+  warning: (id: number, lang: "uz" | "ru") =>
     request<{ id: number; lang: string; text: string; model: string }>(`/cases/${id}/warning`, {
       method: "POST",
-      body: JSON.stringify(body),
+      body: JSON.stringify({ lang }),
     }),
   links: () => request<LinkRow[]>("/links"),
   link: (kind: string, value: string) => request<LinkPost[]>(`/links/${kind}/${encodeURIComponent(value)}`),
-  monitorStatus: () => request<MonitorStatus>("/monitor/status"),
-  monitorRun: (limit = 100) => request<{ started: boolean; pending: number }>(`/monitor/run${qs({ limit })}`, { method: "POST" }),
-  analyze: (text: string, use_llm: boolean) =>
-    request<AnalysisResult>("/analyze", { method: "POST", body: JSON.stringify({ text, use_llm, source: "self_check" }) }),
-  analyzeImage: (file: File, text: string, use_llm: boolean) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("text", text);
-    fd.append("use_llm", String(use_llm));
-    fd.append("source", "self_check");
-    return request<AnalysisResult>("/analyze/image", { method: "POST", body: fd });
-  },
+  sources: () => request<Source[]>("/sources"),
+  addSource: (body: { kind: string; target: string; title?: string; interval_min: number }) =>
+    request<Source>("/sources", { method: "POST", body: JSON.stringify(body) }),
+  updateSource: (id: number, body: { active?: boolean; interval_min?: number }) =>
+    request<Source>(`/sources/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteSource: (id: number) => request<{ deleted: number }>(`/sources/${id}`, { method: "DELETE" }),
+  runSource: (id: number) => request<{ added: number; status: string }>(`/sources/${id}/run`, { method: "POST" }),
+  users: () => request<User[]>("/users"),
+  addUser: (body: { username: string; full_name: string; role: Role; password: string }) =>
+    request<User>("/users", { method: "POST", body: JSON.stringify(body) }),
+  updateUser: (id: number, body: { active?: boolean; role?: Role; password?: string }) =>
+    request<User>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
 };

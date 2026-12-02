@@ -8,13 +8,15 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
 import os
 import re
+import secrets
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .entities import extract_entities
@@ -55,7 +57,7 @@ CREATE TABLE IF NOT EXISTS cases (
     post_id TEXT NOT NULL UNIQUE REFERENCES posts(id),
     analysis_id INTEGER REFERENCES analyses(id),
     state TEXT NOT NULL DEFAULT 'new',          -- new | confirmed | rejected | expert
-    ai_status TEXT NOT NULL,                    -- violation | review
+    ai_status TEXT NOT NULL,                    -- violation | review | clean (открыт инспектором, нарушений нет)
     risk_score REAL NOT NULL,
     priority REAL NOT NULL,
     categories TEXT NOT NULL,                   -- JSON: категории по мнению системы
@@ -87,6 +89,34 @@ CREATE TABLE IF NOT EXISTS audit_log (
     ts TEXT NOT NULL, actor TEXT, action TEXT NOT NULL,
     case_id INTEGER, details TEXT
 );
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    full_name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('chief', 'inspector')),
+    password_hash TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,               -- храним хэш токена, не сам токен
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('telegram', 'web', 'rss')),
+    target TEXT NOT NULL,                      -- username канала или URL
+    title TEXT,
+    interval_min INTEGER NOT NULL DEFAULT 30,
+    active INTEGER NOT NULL DEFAULT 1,
+    last_run_at TEXT, last_status TEXT, items_total INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT, created_at TEXT NOT NULL,
+    UNIQUE (kind, target)
+);
+
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
@@ -123,13 +153,201 @@ def priority(risk: float, categories: list[str], views: int | None = 0, complain
     return round(risk * fine + 3 * math.log10(1 + (views or 0)) + 10 * complaints, 2)
 
 
-class Store:
+
+# ---------- пароли ----------
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    h = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return f"scrypt${salt.hex()}${h.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        algo, salt_hex, h_hex = stored.split("$")
+    except ValueError:
+        return False
+    if algo != "scrypt":
+        return False
+    h = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt_hex), n=2**14, r=8, p=1, dklen=32)
+    return hmac.compare_digest(h.hex(), h_hex)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+SESSION_DAYS = 7
+USER_FIELDS = "id, username, full_name, role, active, created_at"
+
+
+class AccountsMixin:
+    """Пользователи, сессии и источники. Подмешивается к Store."""
+
+    # ---------- пользователи ----------
+    def create_user(self, username: str, full_name: str, role: str, password: str, actor: str = "system") -> dict:
+        if role not in ("chief", "inspector"):
+            raise ValueError("role must be chief or inspector")
+        if len(password) < 8:
+            raise ValueError("password must be at least 8 characters")
+        with self._conn() as c:
+            try:
+                cur = c.execute("INSERT INTO users(username, full_name, role, password_hash, created_at) VALUES (?,?,?,?,?)",
+                                (username.strip().lower(), full_name.strip(), role, hash_password(password), _now()))
+            except sqlite3.IntegrityError:
+                raise ValueError("username already exists")
+            self._log(c, actor, "user_created", None, username=username.strip().lower(), role=role)
+            return dict(c.execute(f"SELECT {USER_FIELDS} FROM users WHERE id=?", (cur.lastrowid,)).fetchone())
+
+    def list_users(self) -> list[dict]:
+        with self._conn() as c:
+            return [dict(r) for r in c.execute(f"SELECT {USER_FIELDS} FROM users ORDER BY role, username")]
+
+    def count_users(self) -> int:
+        with self._conn() as c:
+            return c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+    def update_user(self, user_id: int, actor: str, active: bool | None = None, role: str | None = None,
+                    password: str | None = None, full_name: str | None = None) -> dict:
+        with self._conn() as c:
+            if c.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone() is None:
+                raise KeyError(user_id)
+            changes = {}
+            if active is not None:
+                c.execute("UPDATE users SET active=? WHERE id=?", (int(active), user_id)); changes["active"] = active
+                if not active:
+                    c.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+            if role is not None:
+                if role not in ("chief", "inspector"):
+                    raise ValueError("bad role")
+                c.execute("UPDATE users SET role=? WHERE id=?", (role, user_id)); changes["role"] = role
+            if full_name:
+                c.execute("UPDATE users SET full_name=? WHERE id=?", (full_name.strip(), user_id)); changes["full_name"] = True
+            if password is not None:
+                if len(password) < 8:
+                    raise ValueError("password must be at least 8 characters")
+                c.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(password), user_id))
+                c.execute("DELETE FROM sessions WHERE user_id=?", (user_id,)); changes["password_reset"] = True
+            self._log(c, actor, "user_updated", None, user_id=user_id, **changes)
+            return dict(c.execute(f"SELECT {USER_FIELDS} FROM users WHERE id=?", (user_id,)).fetchone())
+
+    def authenticate(self, username: str, password: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM users WHERE username=? AND active=1", (username.strip().lower(),)).fetchone()
+        if row is None or not verify_password(password, row["password_hash"]):
+            return None
+        return {k: row[k] for k in ("id", "username", "full_name", "role", "active", "created_at")}
+
+    def create_session(self, user_id: int) -> str:
+        token = secrets.token_urlsafe(32)
+        exp = (datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)).isoformat(timespec="seconds")
+        with self._conn() as c:
+            c.execute("INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES (?,?,?,?)",
+                      (_token_hash(token), user_id, _now(), exp))
+        return token
+
+    def session_user(self, token: str | None) -> dict | None:
+        if not token:
+            return None
+        with self._conn() as c:
+            row = c.execute(f"SELECT u.id, u.username, u.full_name, u.role, u.active, u.created_at, s.expires_at"
+                            f" FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
+                            (_token_hash(token),)).fetchone()
+        if row is None or not row["active"] or row["expires_at"] < _now():
+            return None
+        return {k: row[k] for k in ("id", "username", "full_name", "role")}
+
+    def delete_session(self, token: str) -> None:
+        with self._conn() as c:
+            c.execute("DELETE FROM sessions WHERE token_hash=?", (_token_hash(token),))
+
+    # ---------- источники ----------
+    def add_source(self, kind: str, target: str, title: str | None, interval_min: int, actor: str) -> dict:
+        if kind not in ("telegram", "web", "rss"):
+            raise ValueError("kind must be telegram, web or rss")
+        target = target.strip()
+        if kind == "telegram":
+            target = re.sub(r"^(https?://)?(t\.me/)(s/)?", "", target).lstrip("@").split("/")[0]
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", target):
+                raise ValueError("bad telegram channel username")
+        elif not re.match(r"^https?://", target):
+            raise ValueError("url must start with http(s)://")
+        with self._conn() as c:
+            try:
+                cur = c.execute("INSERT INTO sources(kind, target, title, interval_min, created_by, created_at)"
+                                " VALUES (?,?,?,?,?,?)", (kind, target, title, max(5, interval_min), actor, _now()))
+            except sqlite3.IntegrityError:
+                raise ValueError("source already exists")
+            self._log(c, actor, "source_added", None, kind=kind, target=target)
+            return dict(c.execute("SELECT * FROM sources WHERE id=?", (cur.lastrowid,)).fetchone())
+
+    def list_sources(self) -> list[dict]:
+        with self._conn() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT s.*, (SELECT COUNT(*) FROM posts p WHERE p.source_id=s.id) AS posts,"
+                " (SELECT COUNT(*) FROM posts p WHERE p.source_id=s.id AND p.ad_score>=2) AS ad_like"
+                " FROM sources s ORDER BY s.active DESC, s.id")]
+
+    def get_source(self, source_id: int) -> dict | None:
+        with self._conn() as c:
+            r = c.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+        return dict(r) if r else None
+
+    def update_source(self, source_id: int, actor: str, active: bool | None = None, interval_min: int | None = None,
+                      title: str | None = None) -> dict:
+        with self._conn() as c:
+            if c.execute("SELECT 1 FROM sources WHERE id=?", (source_id,)).fetchone() is None:
+                raise KeyError(source_id)
+            if active is not None:
+                c.execute("UPDATE sources SET active=? WHERE id=?", (int(active), source_id))
+            if interval_min is not None:
+                c.execute("UPDATE sources SET interval_min=? WHERE id=?", (max(5, interval_min), source_id))
+            if title is not None:
+                c.execute("UPDATE sources SET title=? WHERE id=?", (title, source_id))
+            self._log(c, actor, "source_updated", None, source_id=source_id, active=active, interval_min=interval_min)
+            return dict(c.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone())
+
+    def delete_source(self, source_id: int, actor: str) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE posts SET source_id=NULL WHERE source_id=?", (source_id,))
+            c.execute("DELETE FROM sources WHERE id=?", (source_id,))
+            self._log(c, actor, "source_deleted", None, source_id=source_id)
+
+    def due_sources(self) -> list[dict]:
+        now = datetime.now(timezone.utc)
+        out = []
+        for s in self.list_sources():
+            if not s["active"]:
+                continue
+            last = datetime.fromisoformat(s["last_run_at"]) if s["last_run_at"] else None
+            if last is None or now - last >= timedelta(minutes=s["interval_min"]):
+                out.append(s)
+        return out
+
+    def mark_source_run(self, source_id: int, status: str, added: int) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE sources SET last_run_at=?, last_status=?, items_total=items_total+? WHERE id=?",
+                      (_now(), status[:200], added, source_id))
+
+    # ---------- AI-бюджет ----------
+    def ai_reviews_today(self) -> int:
+        today = datetime.now(timezone.utc).date().isoformat()
+        with self._conn() as c:
+            return c.execute("SELECT COUNT(*) FROM analyses WHERE stage='full' AND llm_model IS NOT NULL"
+                             " AND substr(created_at,1,10)=?", (today,)).fetchone()[0]
+
+
+class Store(AccountsMixin):
     def __init__(self, path: str | Path | None = None):
         self.path = Path(path or os.getenv("REKLAMA_DB") or DEFAULT_DB)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript(SCHEMA)
+            # миграция старых баз: новые колонки постов
+            cols = {r[1] for r in c.execute("PRAGMA table_info(posts)")}
+            for col, ddl in (("source_id", "INTEGER"), ("ad_score", "INTEGER NOT NULL DEFAULT 0"), ("media_url", "TEXT")):
+                if col not in cols:
+                    c.execute(f"ALTER TABLE posts ADD COLUMN {col} {ddl}")
 
     @contextmanager
     def _conn(self):
@@ -166,10 +384,10 @@ class Store:
                     continue
                 cur = c.execute(
                     "INSERT OR IGNORE INTO posts(id, source, channel, url, text, date, views, has_photo, photo_path,"
-                    " text_hash, collected_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    " text_hash, collected_at, source_id, ad_score, media_url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (str(r["id"]), r.get("source"), r.get("channel"), r.get("url"), text, r.get("date"),
                      r.get("views"), int(bool(r.get("has_photo") or r.get("photo"))), r.get("photo"),
-                     text_hash(text), _now()))
+                     text_hash(text), _now(), r.get("source_id"), int(r.get("ad_score") or 0), r.get("media_url")))
                 if cur.rowcount:
                     added += 1
                     for e in extract_entities(text, own_channel=r.get("channel")):
@@ -219,18 +437,18 @@ class Store:
             return cur.lastrowid
 
     def upsert_case(self, post_id: str, analysis_id: int, result: AnalysisResult, origin: str = "monitoring",
-                    complaint: bool = False) -> int | None:
+                    complaint: bool = False, force: bool = False, actor: str = "system") -> int | None:
         """Создать или обновить кейс. Кейс заводится, только если есть нарушение/«на проверку» и это реклама.
         Решение инспектора (state) при повторном анализе не сбрасывается."""
         cats = case_categories(result)
         with self._conn() as c:
             existing = c.execute("SELECT * FROM cases WHERE post_id=?", (post_id,)).fetchone()
-            if existing is None and (result.status == "clean" or result.is_ad is False or not cats) and not complaint:
+            if existing is None and (result.status == "clean" or result.is_ad is False or not cats) and not (complaint or force):
                 return None
             views = (c.execute("SELECT views FROM posts WHERE id=?", (post_id,)).fetchone() or [0])[0]
             complaints = (existing["complaints"] if existing else 0) + int(complaint)
             prio = priority(result.risk_score, cats, views, complaints)
-            ai_status = result.status if result.status != "clean" else "review"
+            ai_status = result.status if (result.status != "clean" or force) else "review"
             top = cats[0] if cats else None
             if existing is None:
                 cur = c.execute(
@@ -239,7 +457,7 @@ class Store:
                     (post_id, analysis_id, ai_status, result.risk_score, prio, json.dumps(cats), top, origin,
                      complaints, _now(), _now()))
                 case_id = cur.lastrowid
-                self._log(c, "system", "case_created", case_id, origin=origin, ai_status=ai_status,
+                self._log(c, actor, "case_created", case_id, origin=origin, ai_status=ai_status,
                           categories=cats, model=result.llm_model, law_version=law_version())
             else:
                 case_id = existing["id"]
@@ -256,6 +474,75 @@ class Store:
             c.execute("UPDATE cases SET complaints=complaints+1, priority=priority+10, updated_at=? WHERE id=?",
                       (_now(), case_id))
             self._log(c, "citizen", "complaint_added", case_id, url=url)
+
+    FEED_TABS = ("found", "checked", "complaints", "expert", "confirmed", "rejected", "all")
+
+    def feed(self, tab: str = "found", source_id: int | None = None, q: str | None = None, only_ads: bool = True,
+             limit: int = 50, offset: int = 0) -> dict:
+        """Лента: найденные посты с предварительной оценкой + состояние кейса, если инспектор уже открывал."""
+        where, args = [], []
+        if tab == "found":
+            where.append("c.id IS NULL")
+            if only_ads:
+                where.append("(p.ad_score >= 2 OR pa.status IN ('violation','review'))")
+        elif tab == "checked":
+            where.append("c.state='new' AND c.origin<>'complaint'")
+        elif tab == "complaints":
+            where.append("c.origin='complaint' AND c.state='new'")
+        elif tab in ("expert", "confirmed", "rejected"):
+            where.append("c.state=?"); args.append(tab)
+        if source_id:
+            where.append("p.source_id=?"); args.append(source_id)
+        if q:
+            where.append("p.text LIKE ?"); args.append(f"%{q}%")
+        w = ("WHERE " + " AND ".join(where)) if where else ""
+        order = ("COALESCE(pa.risk_score,0) DESC, p.ad_score DESC, p.collected_at DESC" if tab == "found"
+                 else "c.priority DESC, c.id DESC")
+        base = ("FROM posts p LEFT JOIN cases c ON c.post_id=p.id LEFT JOIN sources s ON s.id=p.source_id"
+                " LEFT JOIN analyses pa ON pa.id=(SELECT id FROM analyses WHERE post_id=p.id AND stage IN ('prelim','triage')"
+                " ORDER BY id DESC LIMIT 1)")
+        with self._conn() as c:
+            total = c.execute(f"SELECT COUNT(*) {base} {w}", args).fetchone()[0]
+            rows = c.execute(
+                f"SELECT p.id AS post_id, p.source, p.channel, p.url, p.date, p.views, p.ad_score, p.photo_path,"
+                f" p.media_url, p.collected_at, substr(p.text,1,280) AS snippet, s.kind AS source_kind, s.title AS source_title,"
+                f" pa.status AS prelim_status, pa.risk_score AS prelim_risk, pa.result_json AS prelim_json,"
+                f" c.id AS case_id, c.state, c.ai_status, c.risk_score, c.categories, c.origin, c.complaints"
+                f" {base} {w} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit, offset]).fetchall()
+        items = []
+        for r in rows:
+            d = dict(r)
+            pj = json.loads(d.pop("prelim_json")) if d.get("prelim_json") else {}
+            d["prelim_categories"] = [v["category"] for v in pj.get("violations", [])
+                                      if v["status"] != "clean" and v["category"] not in WEAK_CATEGORIES]
+            d["categories"] = json.loads(d["categories"]) if d.get("categories") else []
+            d["media_kind"] = media_kind(d.pop("photo_path")) or ("video" if d.get("media_url") else None)
+            items.append(d)
+        return {"total": total, "items": items}
+
+    def feed_counts(self) -> dict:
+        with self._conn() as c:
+            one = lambda sql: c.execute(sql).fetchone()[0]  # noqa: E731
+            return {
+                "found": one("SELECT COUNT(*) FROM posts p LEFT JOIN cases c ON c.post_id=p.id WHERE c.id IS NULL AND"
+                             " (p.ad_score>=2 OR EXISTS (SELECT 1 FROM analyses a WHERE a.post_id=p.id AND a.stage IN"
+                             " ('prelim','triage') AND a.status IN ('violation','review')))"),
+                "checked": one("SELECT COUNT(*) FROM cases WHERE state='new' AND origin<>'complaint'"),
+                "complaints": one("SELECT COUNT(*) FROM cases WHERE state='new' AND origin='complaint'"),
+                "expert": one("SELECT COUNT(*) FROM cases WHERE state='expert'"),
+                "confirmed": one("SELECT COUNT(*) FROM cases WHERE state='confirmed'"),
+                "rejected": one("SELECT COUNT(*) FROM cases WHERE state='rejected'"),
+                "all": one("SELECT COUNT(*) FROM posts"),
+            }
+
+    def case_for_post(self, post_id: str) -> int | None:
+        with self._conn() as c:
+            r = c.execute("SELECT id FROM cases WHERE post_id=?", (post_id,)).fetchone()
+        return r[0] if r else None
+
+    def has_full_analysis(self, post_id: str) -> bool:
+        with self._conn() as c:
+            return c.execute("SELECT 1 FROM analyses WHERE post_id=? AND stage='full'", (post_id,)).fetchone() is not None
 
     def list_cases(self, state: str | None = "new", category: str | None = None, channel: str | None = None,
                    ai_status: str | None = None, origin: str | None = None, q: str | None = None,
@@ -429,3 +716,4 @@ class Store:
                              " ON p.id=c.post_id WHERE c.final_categories IS NOT NULL").fetchall()
         return [{"id": r["id"], "text": r["text"], "labels": json.loads(r["final_categories"]),
                  "source": r["source"], "origin": "inspector"} for r in rows]
+

@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 import httpx
+import os
 
 ROOT = Path(__file__).resolve().parent.parent
 MEDIA = ROOT / "data" / "test_media"
@@ -107,7 +108,8 @@ def _call(client: httpx.Client, sid: str, kind: str, content: str, complaint: bo
 
 def run(api: str, complaint: bool, use_llm: bool, only: list[str] | None) -> int:
     rows, fails = [], 0
-    with httpx.Client(base_url=api, timeout=300) as client:
+    # API требует служебный ключ (тот же REKLAMA_SERVICE_KEY, что у сервера и бота)
+    with httpx.Client(base_url=api, timeout=300, headers={"X-Service-Key": os.getenv("REKLAMA_SERVICE_KEY", "")}) as client:
         for sid, kind, content, expect, cats, needs_llm, note in S:
             if only and sid not in only:
                 continue
