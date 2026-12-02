@@ -105,10 +105,28 @@ RULES: list[Rule] = [
     # ---------- weapons (ст. 41) ----------
     Rule("wp_pyro", "weapons", r"\bпиротехник\w*|\bфейерверк\w*|\bпетард\w*|\bбенгальск\w+\s+огн\w*|\bpirotexnika\w*|\bfeyerverk\w*|\bpetarda\w*|\bmushak(?:bozlik)?\w*", 0.65, "пиротехника (ст. 41 — реклама запрещена)"),
     Rule("wp_arms", "weapons", r"\b(?:травматическ|пневматическ|огнестрельн|газов)\w*\s+(?:пистолет|оружи|ружь|револьвер)\w*|\b(?:купить|продам|продаю|в\s+наличии)\s+(?:\w+\s+)?(?:оружи|пистолет|патрон|карабин)\w*|\bqurol\w*\s+(?:sotiladi|sotamiz|sotuvda)|\bo'q-dori\w*", 0.60, "оружие (ст. 41)"),
+    # ---------- real_estate_registry (ПҚ-4732) ----------
+    Rule("re_newbuild", "real_estate_registry", r"\bновостро\w*|\bжил\w*\s+комплекс\w*|\bЖК\s|\bкотлован\w*|\bсдача\s+дома|\bот\s+застройщик\w*|"
+         r"\bturar[- ]joy\s+majmua\w*|\byangi\s+(?:qurilayotgan|qurilgan)\s+(?:uy|bino)\w*|\bqurilish\s+kompaniya\w*|\bquruvchi\w*\s+(?:kompaniya|firma)\w*|\bkotlovan\w*", 0.35,
+         "новостройка: проверить включение застройщика в реестр долевого строительства (ПҚ-4732)"),
     # ---------- minors (ст. 17) ----------
     Rule("mn_ru", "minors", r"\b(?:дети|ребята|детишки|малыши),?\s+(?:\w+\s+){0,2}(?:попросите|скажите|уговорите)\s+(?:\w+\s+)?(?:родител|маму|папу|бабушк)\w*|\bпопроси\s+(?:маму|папу|родителей)\b", 0.70, "призыв к детям"),
     Rule("mn_uz", "minors", r"\b(?:onang|otang|ota-onang|ota-onangiz|onangiz|dadang|dadangiz)\w*\s*(?:dan)?\s+(?:\w+\s+){0,3}(?:so'ra|olib\s+berishini|sotib\s+olishini)\w*", 0.70, "призыв к детям"),
 ]
+
+
+_CONCERT = re.compile(r"\b(?:концерт\w*|konsert\w*|шоу-программ\w*|show\b|tour\b|гастрол\w*)", F)
+_TICKETS = re.compile(r"\b(?:билет\w*|chipta\w*|bilet\w*|ticket\w*|kassa\w*|касс\w*|iticket|\d{1,2}\s*(?:dekabr|yanvar|fevral|mart|aprel|may|iyun|iyul|avgust|sentabr|oktabr|noyabr|декабр|январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр)\w*)", F)
+_PHONOGRAM_INFO = re.compile(r"фонограм\w*|fonogramma\w*|живо\w*\s+(?:исполнени|звук|вокал)\w*|live\b|jonli\s+ijro\w*", F)
+
+
+def _concert_without_phonogram_info(nt: NormalizedText) -> RuleHit | None:
+    """Ст. 44: реклама концерта должна сообщать о фонограмме. Правило на отсутствие информации — регуляркой не выразить."""
+    m = _CONCERT.search(nt.original)
+    if m and _TICKETS.search(nt.original) and not _PHONOGRAM_INFO.search(nt.original):
+        return RuleHit("cp_no_info", "concert_phonogram", 0.45, m.group(0), m.start(), m.end(), "original",
+                       "реклама концерта без информации «живое исполнение / фонограмма» (ст. 44)")
+    return None
 
 
 def _iter_texts(nt: NormalizedText):
@@ -135,6 +153,9 @@ def apply_rules(nt: NormalizedText, rules: list[Rule] | None = None) -> list[Rul
                     continue
                 seen.add(key)
                 hits.append(RuleHit(rule.id, rule.category, rule.weight, quote, m.start(), m.end(), in_text, rule.note))
+    concert = _concert_without_phonogram_info(nt)
+    if concert is not None:
+        hits.append(concert)
     if nt.lang == "ru":
         hits.append(RuleHit("lang_ru_only", "language_requirement", 0.35, "", 0, 0, "original",
                             "текст только на русском — нет дубля на государственном языке (ст. 6)"))

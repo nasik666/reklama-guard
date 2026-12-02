@@ -35,7 +35,8 @@ def make_api(complaint_reply: dict, seen: list):
 
 def msg(text="Mostbet bonus 200%", lang="ru", forward=None, uid=1):
     wait = SimpleNamespace(edit_text=AsyncMock())
-    return SimpleNamespace(text=text, caption=None, photo=None, forward_origin=forward,
+    return SimpleNamespace(text=text, caption=None, photo=None, video=None, video_note=None, animation=None,
+                           forward_origin=forward,
                            from_user=SimpleNamespace(id=uid, language_code=lang),
                            answer=AsyncMock(return_value=wait), _wait=wait)
 
@@ -64,10 +65,10 @@ def test_complaint_merged_and_no_signs_uzbek(monkeypatch):
     m = msg(lang="uz")
     asyncio.run(bot.process(m, None, "complaint"))
     assert "№3" in m._wait.edit_text.call_args.args[0] and "allaqachon" in m._wait.edit_text.call_args.args[0]
-    monkeypatch.setattr(bot, "http", make_api({"case_id": None, "merged": False, "categories": []}, []))
+    monkeypatch.setattr(bot, "http", make_api({"case_id": 4, "merged": False, "status": "clean", "categories": []}, []))
     m = msg()
     asyncio.run(bot.process(m, None, "complaint"))
-    assert m._wait.edit_text.call_args.args[0] == bot.T["ru"]["no_signs"]
+    assert m._wait.edit_text.call_args.args[0] == bot.T["ru"]["accepted_no_signs"].format(id=4)
 
 
 def test_daily_limit(monkeypatch):

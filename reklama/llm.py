@@ -150,11 +150,15 @@ class LLMAnalyzer:
         hints: list[str] | None = None,
         source: str | None = None,
         channel: str | None = None,
+        images: list[tuple[bytes, str]] | None = None,
     ) -> LLMResult:
         content: list[dict] = []
-        if image:
-            content.append({"type": "image", "source": {"type": "base64", "media_type": image_media_type,
-                                                         "data": base64.standard_b64encode(image).decode()}})
+        all_images = ([(image, image_media_type)] if image else []) + list(images or [])
+        for data, mt in all_images[:8]:  # кадры видео и/или картинка поста
+            content.append({"type": "image", "source": {"type": "base64", "media_type": mt,
+                                                         "data": base64.standard_b64encode(data).decode()}})
+        if images:
+            content.append({"type": "text", "text": f"Выше {len(images)} кадра(ов) рекламного видео по порядку."})
         where = f"{source or 'неизвестен'}" + (f", канал @{channel}" if channel else "")
         prompt = f"Источник: {where}\n<ad>\n{text or '(текст отсутствует — анализируй изображение)'}\n</ad>"
         if hints:

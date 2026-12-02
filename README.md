@@ -92,7 +92,10 @@ python scripts/monitor.py --input data/raw_telegram.jsonl --limit 500   # пос
 cd frontend && npm install && npm run dev                       # кабинет инспектора: http://localhost:5173 (нужен запущенный API)
 streamlit run apps/dashboard.py                                  # дашборд (старый, на Streamlit)
 TELEGRAM_BOT_TOKEN=... python apps/bot.py                        # бот: /complaint — жалоба → кейс инспектору, /check — самопроверка
+python scripts/scenarios.py make && python scripts/scenarios.py run   # 26 тестовых сценариев через API (docs/TEST_SCENARIOS.md)
 ```
+
+**Фото и видео.** Фото читает AI-юрист (Claude). Видео: `ffmpeg` берёт 4 кадра и звук, речь распознаёт локальный Whisper (`mlx-whisper`, модель скачивается при первом вызове, ~1,6 ГБ), кадры уходит AI-юристу как картинки. Без LLM видео проверяется только по речи. Бот принимает фото, видео и кружки до 20 МБ (ограничение Telegram Bot API).
 
 Без ключа или с `REKLAMA_USE_LLM=0` работают только правила и ML.
 

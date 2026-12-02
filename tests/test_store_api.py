@@ -246,3 +246,10 @@ def test_private_classified_not_ad_gets_no_case(store):
     store.add_posts([{"id": "olx1", "channel": None, "text": "Продаю свой Cobalt 2019, 9 500 $, торг. Звоните."}])
     Monitor(store, triage, full).run(limit=10)
     assert all(c["post_id"] != "olx1" for c in store.list_cases(state=None)["items"])
+
+
+def test_complaint_without_signs_still_reaches_inspector(store):
+    an = Analyzer(ml_path=None, use_llm=False)
+    r = Monitor(store, an, an).complaint("Свежий хлеб каждое утро, ждём вас!")
+    case = store.get_case(r["case_id"])["case"]
+    assert case["ai_status"] == "review" and case["origin"] == "complaint" and case["complaints"] == 1

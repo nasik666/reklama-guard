@@ -104,7 +104,7 @@ class Monitor:
 
     def complaint(self, text: str, url: str | None = None, image: bytes | None = None,
                   image_media_type: str = "image/jpeg", source: str = "complaint",
-                  channel: str | None = None) -> dict:
+                  channel: str | None = None, video: bytes | None = None) -> dict:
         """Жалоба гражданина: сразу полный разбор. Повторная жалоба на тот же текст склеивается с кейсом."""
         h = text_hash(text) if text.strip() else None
         existing = self.store.find_by_hash(h) if h else None
@@ -112,17 +112,17 @@ class Monitor:
             self.store.add_complaint(existing["case_id"], url=url)
             return {"case_id": existing["case_id"], "merged": True, "result": None}
         post_id = f"cmp-{uuid.uuid4().hex[:12]}"
-        res = self.full.analyze(text, image=image, image_media_type=image_media_type, source=source, channel=channel)
+        res = self.full.analyze(text, image=image, image_media_type=image_media_type, source=source, channel=channel,
+                                **({"video": video} if video is not None else {}))
         photo = None
-        if image:  # оригинал как доказательство: пост могут удалить, а файл останется
-            ext = mimetypes.guess_extension(image_media_type) or ".jpg"
+        if image or video is not None:  # оригинал как доказательство: пост могут удалить, а файл останется
+            ext = ".mp4" if video is not None else (mimetypes.guess_extension(image_media_type) or ".jpg")
             photo = COMPLAINTS_DIR / f"{post_id}{ext}"
             photo.parent.mkdir(parents=True, exist_ok=True)
-            photo.write_bytes(image)
-        self.store.add_posts([{"id": post_id, "text": res.text or text or "[изображение без текста]", "url": url,
+            photo.write_bytes(video if video is not None else image)
+        self.store.add_posts([{"id": post_id, "text": res.text or text or "[медиа без текста]", "url": url,
                                "source": source, "channel": channel, "photo": str(photo) if photo else None}])
         aid = self.store.save_analysis(post_id, "full", res)
-        # жалоба создаёт кейс, только если система видит признаки; иначе остаётся в базе как пост без кейса
-        case_id = (self.store.upsert_case(post_id, aid, res, origin="complaint", complaint=True)
-                   if needs_full(res) or res.errors.get("image") else None)
+        # жалоба гражданина всегда уходит инспектору: без признаков — «на проверку» с низким приоритетом
+        case_id = self.store.upsert_case(post_id, aid, res, origin="complaint", complaint=True)
         return {"case_id": case_id, "merged": False, "post_id": post_id, "result": res}

@@ -12,3 +12,4 @@ streamlit>=1.40
 aiogram>=3.13,<3.33  # 3.33+ не импортируется на Python 3.11.6 (TypeError: unhashable FailFast)
 telethon>=1.36
 pytest>=8
+mlx-whisper; sys_platform == "darwin" and platform_machine == "arm64"  # речь из видео локально (Apple Silicon)

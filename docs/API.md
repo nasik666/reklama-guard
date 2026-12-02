@@ -9,6 +9,7 @@ FastAPI, `uvicorn apps.api:app --port 8000`, интерактивная доку
 |---|---|---|
 | POST | `/analyze` | `{"text", "source"?, "use_llm"?}` → `AnalysisResult` |
 | POST | `/analyze/image` | multipart: `file`, `text`?, `use_llm`? → `AnalysisResult` (OCR через Claude) |
+| POST | `/analyze/video` | multipart: `file` (mp4/mov/webm, до 50 МБ), `text`? — кадры смотрит AI-юрист, речь распознаёт Whisper |
 | POST | `/analyze/batch` | список объявлений; с LLM не больше 50 за запрос |
 
 `AnalysisResult`: `status` (violation / review / clean), `risk_score`, `violations[]` (категория, статьи, уверенность,
@@ -46,7 +47,10 @@ FastAPI, `uvicorn apps.api:app --port 8000`, интерактивная доку
 | Метод | Путь | Что делает |
 |---|---|---|
 | POST | `/complaints` | `{"text", "url"?}` → полный разбор, кейс с `origin=complaint`; повторная жалоба на тот же текст склеивается |
-| POST | `/complaints/image` | multipart: `file`, `text`?, `url`? — фото сохраняется как доказательство |
+| POST | `/complaints/image` | multipart: `file`, `text`?, `url`?, `channel`? — фото сохраняется как доказательство |
+| POST | `/complaints/video` | multipart: `file`, `text`?, `url`?, `channel`? — видео сохраняется как доказательство |
+
+Любая жалоба создаёт кейс: если признаков нет — «на проверку» с низким приоритетом, инспектор смотрит вручную.
 
 ## Прочее
 

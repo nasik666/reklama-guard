@@ -28,6 +28,8 @@ log = logging.getLogger("reklama.api")
 state: dict = {}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/mpeg"}
+MAX_VIDEO_BYTES = 50 * 1024 * 1024
 MAX_BATCH = 500
 MAX_BATCH_LLM = 50  # защита бюджета: пакет с LLM не больше 50 объявлений за запрос
 
@@ -85,6 +87,23 @@ async def analyze_image(file: UploadFile = File(...), text: str = Form(""), sour
     data = await _read_image(file)
     return state["analyzer"].analyze(text, image=data, image_media_type=file.content_type, source=source,
                                      use_llm=use_llm)
+
+
+async def _read_video(file: UploadFile) -> bytes:
+    if file.content_type not in VIDEO_TYPES:
+        raise HTTPException(415, f"unsupported type {file.content_type}")
+    data = await file.read()
+    if len(data) > MAX_VIDEO_BYTES:
+        raise HTTPException(413, "video too large (max 50 MB)")
+    return data
+
+
+@app.post("/analyze/video", response_model=AnalysisResult)
+async def analyze_video(file: UploadFile = File(...), text: str = Form(""), source: str | None = Form(None),
+                        use_llm: bool | None = Form(None)):
+    """Видео: кадры смотрит AI-юрист, речь распознаёт локальный Whisper. Ничего не сохраняется."""
+    data = await _read_video(file)
+    return state["analyzer"].analyze(text, video=data, source=source, use_llm=use_llm)
 
 
 @app.post("/analyze/batch", response_model=list[AnalysisResult])
@@ -247,6 +266,13 @@ def complaint(c: ComplaintIn):
         raise HTTPException(400, "text or url required")
     return _complaint_out(state["monitor"].complaint(c.text or c.url or "", url=c.url, source=c.source,
                                                      channel=c.channel))
+
+
+@app.post("/complaints/video")
+async def complaint_video(file: UploadFile = File(...), text: str = Form(""), url: str | None = Form(None),
+                          channel: str | None = Form(None), source: str = Form("complaint")):
+    data = await _read_video(file)
+    return _complaint_out(state["monitor"].complaint(text, url=url, video=data, source=source, channel=channel))
 
 
 @app.post("/complaints/image")

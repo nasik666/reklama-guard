@@ -107,7 +107,7 @@ def generate(client, model, cat, lang, n, negative):
 def main() -> None:
     ap = argparse.ArgumentParser()
     # «иное нарушение» и скрытую рекламу ловит только LLM по контексту — для ML их не генерируем
-    llm_only = {"other_violation", "unmarked_advertising"}
+    llm_only = {"other_violation", "unmarked_advertising", "unethical", "real_estate_registry", "concert_phonogram"}
     ap.add_argument("--categories", nargs="+",
                     default=[c for c in CATEGORY_IDS if c not in WEAK_CATEGORIES and c not in llm_only])
     ap.add_argument("--langs", nargs="+", default=list(LANGS), choices=list(LANGS))

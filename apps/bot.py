@@ -56,16 +56,18 @@ T = {
         "ask_mode": "Что сделать с этим сообщением?",
         "mode_complaint": "Режим жалобы. Перешлите пост из канала, отправьте текст или фото рекламы.",
         "mode_check": "Режим самопроверки. Отправьте текст или макет — результат не сохраняется и инспекторам не передаётся.",
-        "wait": "⏳ Анализирую, обычно до 30 секунд…",
+        "wait": "⏳ Анализирую, обычно до 30 секунд (видео — до минуты)…",
         "accepted": "✅ Жалоба принята, кейс №{id} передан инспектору Комитета.\nНайденные признаки: {cats}.\n\n"
                     "Решение о нарушении принимает инспектор.",
         "merged": "✅ На эту рекламу уже есть кейс №{id}. Ваша жалоба добавлена к нему и подняла его в очереди инспектора.",
-        "no_signs": "Система не нашла в этом материале признаков нарушения закона о рекламе, поэтому жалоба не передана "
-                    "инспектору. Если вы уверены в нарушении, опишите его словами в одном сообщении вместе с рекламой.",
+        "accepted_no_signs": "✅ Жалоба принята, кейс №{id} передан инспектору Комитета.\nСистема не нашла явных признаков "
+                             "нарушения — инспектор проверит материал вручную.",
+        "no_signs": "Жалобу не удалось зарегистрировать. Попробуйте ещё раз или опишите нарушение словами.",
         "limit": "Сегодня лимит запросов исчерпан ({n}). Попробуйте завтра.",
         "api_down": "⚠️ Сервис проверки временно недоступен. Попробуйте позже.",
         "api_error": "⚠️ Не удалось обработать запрос (код {code}).",
-        "empty": "Пришлите текст, фото или пересланный пост с рекламой.",
+        "empty": "Пришлите текст, фото, видео или пересланный пост с рекламой.",
+        "video_too_big": "Видео больше 20 МБ — Telegram не даёт ботам скачивать такие файлы. Пришлите ролик покороче или ссылку.",
     },
     "uz": {
         "start": "Assalomu alaykum! Men «Reklama to'g'risida»gi qonun (O'RQ-776) asosida insofsiz reklamaga qarshi "
@@ -75,18 +77,19 @@ T = {
         "ask_mode": "Bu xabar bilan nima qilay?",
         "mode_complaint": "Shikoyat rejimi. Kanaldan postni yo'naltiring, reklama matni yoki rasmini yuboring.",
         "mode_check": "O'zini tekshirish rejimi. Matn yoki maketni yuboring — natija saqlanmaydi va inspektorlarga berilmaydi.",
-        "wait": "⏳ Tahlil qilinmoqda, odatda 30 soniyagacha…",
+        "wait": "⏳ Tahlil qilinmoqda, odatda 30 soniyagacha (video — bir daqiqagacha)…",
         "accepted": "✅ Shikoyat qabul qilindi, №{id} ish Qo'mita inspektoriga yuborildi.\nAniqlangan belgilar: {cats}.\n\n"
                     "Qoidabuzarlik haqida qarorni inspektor qabul qiladi.",
         "merged": "✅ Bu reklama bo'yicha №{id} ish allaqachon mavjud. Shikoyatingiz unga qo'shildi va uni inspektor "
                   "navbatida yuqoriga ko'tardi.",
-        "no_signs": "Tizim bu materialda reklama to'g'risidagi qonun buzilishi belgilarini topmadi, shuning uchun shikoyat "
-                    "inspektorga yuborilmadi. Agar qoidabuzarlikka ishonchingiz komil bo'lsa, uni reklama bilan birga "
-                    "bitta xabarda so'z bilan tasvirlab bering.",
+        "accepted_no_signs": "✅ Shikoyat qabul qilindi, №{id} ish Qo'mita inspektoriga yuborildi.\nTizim aniq qoidabuzarlik "
+                             "belgilarini topmadi — inspektor materialni qo'lda tekshiradi.",
+        "no_signs": "Shikoyatni ro'yxatdan o'tkazib bo'lmadi. Qayta urinib ko'ring yoki qoidabuzarlikni so'z bilan tasvirlang.",
         "limit": "Bugungi so'rovlar limiti tugadi ({n}). Ertaga urinib ko'ring.",
         "api_down": "⚠️ Tekshirish xizmati vaqtincha ishlamayapti. Keyinroq urinib ko'ring.",
         "api_error": "⚠️ So'rovni bajarib bo'lmadi (kod {code}).",
-        "empty": "Reklama matni, rasmi yoki yo'naltirilgan postni yuboring.",
+        "empty": "Reklama matni, rasmi, videosi yoki yo'naltirilgan postni yuboring.",
+        "video_too_big": "Video 20 MB dan katta — Telegram botlarga bunday fayllarni yuklab olishga ruxsat bermaydi. Qisqaroq rolik yoki havola yuboring.",
     },
 }
 
@@ -128,11 +131,32 @@ async def _photo_bytes(m: Message, bot: Bot) -> bytes:
     return buf.read()
 
 
+BOT_DOWNLOAD_LIMIT = 20 * 1024 * 1024  # Bot API отдаёт ботам файлы до 20 МБ
+
+
+def _video_obj(m: Message):
+    return m.video or m.video_note or m.animation
+
+
+async def _video_bytes(m: Message, bot: Bot) -> bytes | None:
+    v = _video_obj(m)
+    if v is None or (v.file_size or 0) > BOT_DOWNLOAD_LIMIT:
+        return None
+    file = await bot.get_file(v.file_id)
+    return (await bot.download_file(file.file_path)).read()
+
+
 async def do_complaint(m: Message, bot: Bot, lang: str) -> str:
     text = m.text or m.caption or ""
     channel, url = forwarded_from(m)
     data = {"text": text, "url": url, "channel": channel, "source": "telegram_bot"}
-    if m.photo:
+    if _video_obj(m) is not None:
+        vid = await _video_bytes(m, bot)
+        if vid is None:
+            return T[lang]["video_too_big"]
+        r = await http.post("/complaints/video", files={"file": ("ad.mp4", vid, "video/mp4")},
+                            data={k: v for k, v in data.items() if v})
+    elif m.photo:
         r = await http.post("/complaints/image", files={"file": ("ad.jpg", await _photo_bytes(m, bot), "image/jpeg")},
                             data={k: v for k, v in data.items() if v})
     else:
@@ -143,12 +167,21 @@ async def do_complaint(m: Message, bot: Bot, lang: str) -> str:
     if d.get("merged"):
         return T[lang]["merged"].format(id=d["case_id"])
     if d.get("case_id"):
-        return T[lang]["accepted"].format(id=d["case_id"], cats=await category_names(d.get("categories") or [], lang))
+        cats = [c for c in (d.get("categories") or []) if c != "language_requirement"]
+        if not cats or d.get("status") == "clean":
+            return T[lang]["accepted_no_signs"].format(id=d["case_id"])
+        return T[lang]["accepted"].format(id=d["case_id"], cats=await category_names(cats, lang))
     return T[lang]["no_signs"]
 
 
 async def do_check(m: Message, bot: Bot, lang: str) -> str:
-    if m.photo:
+    if _video_obj(m) is not None:
+        vid = await _video_bytes(m, bot)
+        if vid is None:
+            return T[lang]["video_too_big"]
+        r = await http.post("/analyze/video", files={"file": ("ad.mp4", vid, "video/mp4")},
+                            data={"text": m.caption or "", "source": "telegram_bot"})
+    elif m.photo:
         r = await http.post("/analyze/image", files={"file": ("ad.jpg", await _photo_bytes(m, bot), "image/jpeg")},
                             data={"text": m.caption or "", "source": "telegram_bot"})
     else:
@@ -158,7 +191,7 @@ async def do_check(m: Message, bot: Bot, lang: str) -> str:
 
 async def process(m: Message, bot: Bot, mode: str) -> None:
     lang = lang_of(m.from_user)
-    if not (m.text or m.caption or m.photo):
+    if not (m.text or m.caption or m.photo or _video_obj(m)):
         await m.answer(T[lang]["empty"])
         return
     key = (m.from_user.id, date.today())
@@ -215,7 +248,7 @@ async def choose_mode(cb: CallbackQuery, bot: Bot):
         await cb.message.answer(T[lang]["mode_complaint" if mode == "complaint" else "mode_check"])
 
 
-@dp.message(F.photo | F.text | F.caption)
+@dp.message(F.photo | F.video | F.video_note | F.animation | F.text | F.caption)
 async def on_content(m: Message, bot: Bot):
     mode = modes.get(m.from_user.id)
     if mode is None:  # режим ещё не выбран: придержать сообщение и спросить

@@ -12,7 +12,7 @@ from .ml import MLClassifier
 from .normalize import normalize
 from .rules import apply_rules, rule_scores
 from .schema import AnalysisResult, Evidence, Violation
-from .taxonomy import BY_ID, CATEGORY_IDS, OWN_PAGE_ALWAYS_APPLIES, OWN_PAGE_NOT_APPLICABLE
+from .taxonomy import BY_ID, CATEGORY_IDS, OWN_PAGE_ALWAYS_APPLIES, OWN_PAGE_NOT_APPLICABLE, REVIEW_ONLY
 
 log = logging.getLogger("reklama")
 
@@ -93,12 +93,25 @@ class Analyzer:
         source: str | None = None,
         use_llm: bool | None = None,
         channel: str | None = None,
+        video: bytes | None = None,
     ) -> AnalysisResult:
         t0 = time.time()
         errors: dict[str, str] = {}
         layers_used: list[str] = []
         llm_on = self.llm is not None and (use_llm if use_llm is not None else True)
         image_analyzed = False
+        frames: list[tuple[bytes, str]] = []
+        if video is not None:  # видео: речь -> текст (локальный Whisper), кадры -> картинки для LLM
+            from .media import extract_video
+
+            try:
+                vc = extract_video(video)
+                frames = [(f, "image/jpeg") for f in vc.frames]
+                if vc.transcript:
+                    text = f"{text}\n[Речь в видео]: {vc.transcript}".strip()
+                errors.update({f"video_{k}": v for k, v in vc.errors.items()})
+            except Exception as e:
+                errors["video"] = f"{type(e).__name__}: {e}"
 
         # OCR для изображений: текст нужен правилам и ML
         if image and llm_on:
@@ -130,18 +143,18 @@ class Analyzer:
         is_ad = None
         own_page = None
         llm_model = None
-        if llm_on and (nt.original or image):
+        if llm_on and (nt.original or image or frames):
             hints = sorted({f"{h.category}: «{h.quote}» ({h.note})" if h.quote else f"{h.category}: {h.note}" for h in hits})
             hints += [f"{c}: ML p={p:.2f}" for c, p in m_scores.items() if p >= 0.5]
             try:
                 res = self.llm.analyze(nt.original, image=image, image_media_type=image_media_type, hints=hints,
-                                       source=source, channel=channel)
+                                       source=source, channel=channel, **({"images": frames} if frames else {}))
                 summary = res.summary
                 is_ad = res.is_ad
                 own_page = getattr(res, "own_seller_page", None)
                 llm_model = getattr(res, "model", "") or None
                 for v in res.violations:
-                    if _find(v.quote, nt.original) is None and _find(v.quote, nt.text) is None and not image:
+                    if _find(v.quote, nt.original) is None and _find(v.quote, nt.text) is None and not image and not frames:
                         v.confidence *= 0.7  # цитата не найдена дословно — снижаем доверие
                     llm_viols.append(v)
                     l_scores[v.category] = max(l_scores.get(v.category, 0.0), v.confidence)
@@ -172,7 +185,7 @@ class Analyzer:
                     continue  # акции и утверждения об ассортименте на своей странице — не реклама
                 if cat not in OWN_PAGE_ALWAYS_APPLIES:
                     score = min(score, cfg.violation_threshold - 0.01)  # рискованные темы — решает инспектор
-            if cat in WEAK_CATEGORIES:  # слабые сигналы — максимум «на проверку»
+            if cat in WEAK_CATEGORIES or cat in REVIEW_ONLY:  # слабые или непроверяемые по тексту — «на проверку»
                 score = min(score, cfg.violation_threshold - 0.01)
             status = _status(score, cfg)
             if status == "clean":
@@ -213,6 +226,10 @@ class Analyzer:
         if image and not image_analyzed:
             # без OCR/LLM картинку никто не прочитал — «чисто» здесь было бы ложным выводом
             errors["image"] = "изображение не проанализировано (LLM выключен или недоступен) — нужна ручная проверка"
+            if status == "clean":
+                status = "review"
+        if video is not None and "llm" not in layers_used:
+            errors["video_frames"] = "кадры видео без LLM не проанализированы, проверена только речь"
             if status == "clean":
                 status = "review"
         return AnalysisResult(

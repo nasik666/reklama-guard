@@ -187,3 +187,29 @@ def test_llm_schema_allows_all_categories():
     enum = OUTPUT_SCHEMA["properties"]["violations"]["items"]["properties"]["category"]["enum"]
     assert set(enum) == set(CATEGORY_IDS)
     assert {"unmarked_advertising", "other_violation", "weapons"} <= set(enum)
+
+
+# ---------- категории по практике Комитета ----------
+def test_concert_without_phonogram_info_is_review():
+    an = Analyzer(ml_path=None, use_llm=False)
+    res = an.analyze("Konsert! 25 dekabr, Xalqlar do'stligi saroyi. Chiptalar kassada va iticket.uz da.")
+    cp = next(v for v in res.violations if v.category == "concert_phonogram")
+    assert cp.status == "review" and 44 in cp.articles
+    ok = an.analyze("Konsert! 25 dekabr. Jonli ijro, fonogrammasiz. Chiptalar kassada.")
+    assert all(v.category != "concert_phonogram" for v in ok.violations)
+
+
+def test_new_building_is_review_only():
+    an = Analyzer(ml_path=None, use_llm=False)
+    res = an.analyze("ЖК «Bahor» — квартиры от застройщика, рассрочка на котловане, сдача дома в 2027 году")
+    re_ = next(v for v in res.violations if v.category == "real_estate_registry")
+    assert re_.status == "review"
+
+
+def test_review_only_capped_even_with_confident_llm():
+    an = Analyzer(ml_path=None, use_llm=False)
+    an.llm = MagicMock()
+    an.llm.analyze.return_value = LLMResult(violations=[
+        LLMViolation("real_estate_registry", "от застройщика", "проверить реестр", [], 0.9)], is_ad=True, model="m")
+    res = an.analyze("Квартиры от застройщика на котловане")
+    assert res.status == "review"
