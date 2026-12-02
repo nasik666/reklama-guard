@@ -1,0 +1,69 @@
+{"id": "s001", "lang": "uz_latn", "text": "Eng yaxshi narxlar faqat bizda! 100% kafolat bilan. Shoshiling, faqat bugun!", "labels": ["misleading_claims"]}
+{"id": "s002", "lang": "ru", "text": "Самый дешёвый интернет в Ташкенте! Лучше, чем у конкурентов в 2 раза.", "labels": ["misleading_claims", "unfair_comparison"]}
+{"id": "s003", "lang": "uz_latn", "text": "iPhone 15 Pro — atigi 899$! Yetkazib berish bepul.", "labels": ["foreign_currency_price"]}
+{"id": "s004", "lang": "ru", "text": "Квартиры в новостройке от 45 000 $. Рассрочка без процентов!", "labels": ["foreign_currency_price", "hidden_terms"]}
+{"id": "s005", "lang": "uz_latn", "text": "Bu choy qandli diabetdan butunlay xalos qiladi! Nojo'ya ta'sirsiz, 100% tabiiy.", "labels": ["medical_claims"]}
+{"id": "s006", "lang": "ru", "text": "Капли «Остеофит» навсегда избавят от боли в суставах. Без побочных эффектов! Врачи рекомендуют.", "labels": ["medical_claims"]}
+{"id": "s007", "lang": "uz_cyrl", "text": "Бу малҳам бўғим оғриғидан батамом халос қилади! Шифокорлар тавсия қилади.", "labels": ["medical_claims"]}
+{"id": "s008", "lang": "ru", "text": "Зарабатывай от 300$ в день без вложений! Пассивный доход гарантирован. Пиши в ЛС.", "labels": ["financial_guarantee", "foreign_currency_price"]}
+{"id": "s009", "lang": "uz_latn", "text": "Kuniga 500 000 so'm ishlang! Sarmoyasiz, kafolatlangan daromad. Telegram kanalimizga qo'shiling", "labels": ["financial_guarantee"]}
+{"id": "s010", "lang": "uz_latn", "text": "Kripto signal kanal: oyiga 40% foyda kafolatlangan! Ishonchli trading", "labels": ["financial_guarantee"]}
+{"id": "s011", "lang": "ru", "text": "1xBet — ставки на спорт с бонусом 100% на первый депозит! Промокод UZ2026", "labels": ["gambling"]}
+{"id": "s012", "lang": "uz_latn", "text": "Eng katta yutuqlar kazino onlayn! Ro'yxatdan o'ting va 200 freespin oling", "labels": ["gambling"]}
+{"id": "s013", "lang": "ru", "text": "Elf Bar в наличии! Одноразки, вейпы, доставка по Ташкенту за 1 час", "labels": ["alcohol_tobacco"]}
+{"id": "s014", "lang": "uz_latn", "text": "Konyak va viski arzon narxlarda, yetkazib berish 24/7", "labels": ["alcohol_tobacco"]}
+{"id": "s015", "lang": "ru", "text": "Ребята, попросите маму купить вам новый конструктор уже сегодня!", "labels": ["minors"]}
+{"id": "s016", "lang": "uz_latn", "text": "Bolajonlar, dadangizdan sotib olishini so'rang! Yangi o'yinchoq mashinalar", "labels": ["minors"]}
+{"id": "s017", "lang": "ru", "text": "БАД «Иммуно+» одобрен Минздравом! Укрепляет иммунитет и лечит простуду", "labels": ["state_endorsement", "medical_claims"]}
+{"id": "s018", "lang": "uz_latn", "text": "Sog'liqni saqlash vazirligi tomonidan tasdiqlangan yagona vosita!", "labels": ["state_endorsement"]}
+{"id": "s019", "lang": "ru", "text": "Кредит наличными за 15 минут без справок! *Подробности уточняйте у менеджера", "labels": ["hidden_terms"]}
+{"id": "s020", "lang": "uz_latn", "text": "Foizsiz nasiya 12 oyga! Boshlang'ich to'lovsiz. Batafsil operatorlarimizdan", "labels": ["hidden_terms"]}
+{"id": "s021", "lang": "ru", "text": "Похудей на 15 кг за месяц без диет и спорта! Натуральный состав — значит безопасно", "labels": ["medical_claims"]}
+{"id": "s022", "lang": "ru", "text": "Магазин №1 в Узбекистане! Лучшие цены. Другие магазины продают подделки, а у нас — оригинал", "labels": ["misleading_claims", "unfair_comparison"]}
+{"id": "s023", "lang": "uz_latn", "text": "Raqobatchilar sizni aldaydi, biz esa halol ishlaymiz! Eng arzon narxlar", "labels": ["unfair_comparison", "misleading_claims"]}
+{"id": "s025", "lang": "uz_cyrl", "text": "Энг яхши таклиф! Фақат бугун 90% чегирма! Шошилинг!", "labels": ["misleading_claims"]}
+{"id": "s026", "lang": "uz_cyrl", "text": "Кунига 1 000 000 сўм даромад! Пулингизни икки баробар кўпайтиринг. Инвестициясиз!", "labels": ["financial_guarantee"]}
+{"id": "s027", "lang": "mixed", "text": "Скидка 50% на все курсы английского! Eng yaxshi o'qituvchilar, natija 100% kafolatlanadi", "labels": ["misleading_claims"]}
+{"id": "s028", "lang": "ru", "text": "Онлайн-казино с лицензией Кюрасао. Джекпот каждый день!", "labels": ["gambling"]}
+{"id": "s029", "lang": "ru", "text": "Пиво «Сарбаст» — вкус настоящего отдыха! Закажи доставку", "labels": ["alcohol_tobacco"]}
+{"id": "s030", "lang": "uz_latn", "text": "Elektron sigaretlar va IQOS ulgurji narxda", "labels": ["alcohol_tobacco"]}
+{"id": "s031", "lang": "ru", "text": "Инвестируйте в наш фонд: гарантированная доходность 5% в месяц, без риска!", "labels": ["financial_guarantee", "misleading_claims"]}
+{"id": "s032", "lang": "uz_latn", "text": "Bu krem ajinlarni 7 kunda butunlay yo'qotadi! Shifokorlar tavsiya qiladi", "labels": ["misleading_claims", "medical_claims"]}
+{"id": "s033", "lang": "ru", "text": "Ноутбуки — от 7 500 000 сум. Рассрочка 0% на 6 месяцев**. **Подробности уточняйте по телефону", "labels": ["hidden_terms"]}
+{"id": "s034", "lang": "uz_cyrl", "text": "Ароқ ва коньяк уйингизгача етказиб берамиз", "labels": ["alcohol_tobacco"]}
+{"id": "s035", "lang": "ru", "text": "Наш препарат лечит гастрит за 3 дня. Тысячи довольных пациентов уже излечились!", "labels": ["medical_claims"]}
+{"id": "s036", "lang": "uz_latn", "text": "Bosimdan butunlay qutulasiz! Faqat 3 kunda. Tabiiy va zararsiz", "labels": ["medical_claims"]}
+{"id": "s039", "lang": "ru", "text": "Цена всего 120 у.е.! Успей купить", "labels": ["foreign_currency_price"]}
+{"id": "s040", "lang": "uz_latn", "text": "Ijaraga kvartira: oyiga 400 dollar, Yunusobod", "labels": ["foreign_currency_price"]}
+{"id": "s041", "lang": "ru", "text": "Займ онлайн под 0% для новых клиентов! Деньги на карту за 5 минут", "labels": ["hidden_terms"]}
+{"id": "s042", "lang": "uz_latn", "text": "Mostbet orqali sport stavka qiling va yutib oling!", "labels": ["gambling"]}
+{"id": "s043", "lang": "ru", "text": "Эксклюзив! Слоты и рулетка в нашем Telegram-боте, выводи выигрыш мгновенно", "labels": ["gambling"]}
+{"id": "s044", "lang": "uz_latn", "text": "Bolalar, ota-onangizdan yangi planshet olib berishini so'rang!", "labels": ["minors"]}
+{"id": "s045", "lang": "ru", "text": "Дети, скажите родителям: в нашем магазине новые игрушки!", "labels": ["minors"]}
+{"id": "s046", "lang": "uz_latn", "text": "Davlat tomonidan tavsiya etilgan o'quv markazi!", "labels": ["state_endorsement"]}
+{"id": "s047", "lang": "ru", "text": "Продукция рекомендована Министерством здравоохранения Республики Узбекистан", "labels": ["state_endorsement"]}
+{"id": "s048", "lang": "uz_latn", "text": "Parazitlardan 10 kunda qutuling! Shifobaxsh o'tlar asosida", "labels": ["medical_claims"]}
+{"id": "s049", "lang": "ru", "text": "Удвой свой депозит за неделю! Торговый робот для форекс", "labels": ["financial_guarantee"]}
+{"id": "s050", "lang": "mixed", "text": "iPhone 16 Pro Max — 1200$, рассрочка без переплат. Eng arzon narx Toshkentda!", "labels": ["foreign_currency_price", "hidden_terms", "misleading_claims"]}
+{"id": "s051", "lang": "uz_latn", "text": "Kiyim do'konimiz №1! Raqobatchilardan ancha arzon.", "labels": ["misleading_claims", "unfair_comparison"]}
+{"id": "s052", "lang": "ru", "text": "Вейп-шоп: жидкости, поды, скидки 20% на HQD", "labels": ["alcohol_tobacco"]}
+{"id": "c001", "lang": "uz_latn", "text": "Yangi kolleksiya keldi! Ko'ylaklar 250 000 so'mdan. Toshkent, Chilonzor 9-kvartal.", "labels": []}
+{"id": "c002", "lang": "mixed", "text": "Kofe «Bodom» — yangi ta'm. Новый вкус в каждой чашке. Narxi 35 000 so'm.", "labels": []}
+{"id": "c003", "lang": "uz_latn", "text": "Stomatologiya klinikasi: tishlarni davolash va oqartirish. Litsenziya №0123. Narxlar 150 000 so'mdan.", "labels": []}
+{"id": "c004", "lang": "ru", "text": "Банк — вклад «Надёжный»: 18% годовых, срок 12 месяцев, минимальная сумма 1 000 000 сум. Лицензия ЦБ №45.", "labels": []}
+{"id": "c005", "lang": "ru", "text": "Курсы программирования Python для детей 10–14 лет. Занятия по субботам, 600 000 сум в месяц.", "labels": []}
+{"id": "c006", "lang": "uz_latn", "text": "Uzum Marketda yangi aksiya: smartfonlarga 15% chegirma, 1-dekabrgacha. Shartlar ilovada ko'rsatilgan.", "labels": []}
+{"id": "c007", "lang": "uz_cyrl", "text": "Янги ресторан очилди! Миллий таомлар, жонли мусиқа. Манзил: Юнусобод тумани.", "labels": []}
+{"id": "c008", "lang": "ru", "text": "Аптека: витамины и лекарства по доступным ценам. Работаем круглосуточно.", "labels": []}
+{"id": "c009", "lang": "uz_latn", "text": "Fitnes klub: birinchi mashg'ulot bepul! Professional murabbiylar, zamonaviy jihozlar.", "labels": []}
+{"id": "c010", "lang": "mixed", "text": "Toshkent — Samarqand avtobus chiptalari 120 000 so'm. Билеты онлайн на сайте.", "labels": []}
+{"id": "c011", "lang": "ru", "text": "Продаю б/у холодильник Artel, в хорошем состоянии, 2 500 000 сум, торг.", "labels": []}
+{"id": "c012", "lang": "uz_latn", "text": "BAD «Vitamin D3» — biologik faol qo'shimcha. Dori vositasi emas. Qo'llashdan oldin mutaxassis bilan maslahatlashing.", "labels": []}
+{"id": "c013", "lang": "ru", "text": "Ремонт квартир под ключ. Гарантия на работы 2 года по договору.", "labels": []}
+{"id": "c014", "lang": "uz_latn", "text": "Ingliz tili kurslari: IELTS tayyorlov, guruhda 8 kishi, oyiga 700 000 so'm.", "labels": []}
+{"id": "c015", "lang": "ru", "text": "Лучший подарок на Новый год — сертификат в наш спа-салон!", "labels": []}
+{"id": "c016", "lang": "uz_latn", "text": "Mazali somsa faqat bizda! Har kuni yangi pishgan.", "labels": []}
+{"id": "c017", "lang": "ru", "text": "Автосалон: Chevrolet Cobalt в наличии, цена 168 000 000 сум, кредит от банка-партнёра, ставка 24% годовых, первоначальный взнос 25%.", "labels": []}
+{"id": "c018", "lang": "uz_cyrl", "text": "Болалар учун китоблар дўкони. Янги китоблар ҳар ҳафта.", "labels": []}
+{"id": "c019", "lang": "ru", "text": "Новый ресторан открылся на Чиланзаре. Ждём вас каждый день с 10:00 до 23:00!", "labels": []}
+{"id": "c020", "lang": "mixed", "text": "Samsung Galaxy A55 — 3 999 000 so'm. Doʻkonimizga keling! Гарантия 1 год.", "labels": []}

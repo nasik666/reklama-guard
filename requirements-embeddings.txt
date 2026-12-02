@@ -1,0 +1,4 @@
+# опционально: ML-слой на эмбеддингах multilingual-e5 (scripts/train.py --encoder e5)
+torch>=2.3
+transformers>=4.44
+sentencepiece

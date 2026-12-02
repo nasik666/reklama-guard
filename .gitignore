@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+*.session
+tg_session*
+models/*.joblib
+data/raw_*.jsonl
+data/tg_photos/
+reports/
+.pytest_cache/
+# секреты и локальное
+api.txt
+.DS_Store
+*.db
+*.db-journal
+wheels/
+frontend/node_modules/
+frontend/dist/

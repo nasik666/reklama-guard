@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+Layer = Literal["rules", "ml", "llm"]
+Status = Literal["violation", "review", "clean"]
+
+
+class Evidence(BaseModel):
+    source: Layer
+    quote: str
+    start: int | None = None  # смещения в той строке, где найдено (см. `in_text`)
+    end: int | None = None
+    in_text: Literal["original", "normalized"] = "original"
+    note: str | None = None
+
+
+class Violation(BaseModel):
+    category: str
+    name_ru: str
+    articles: list[int]
+    status: Status
+    confidence: float
+    layer_scores: dict[str, float]
+    evidence: list[Evidence] = Field(default_factory=list)
+    explanation: str | None = None
+
+
+class AnalysisResult(BaseModel):
+    text: str
+    normalized_text: str
+    lang: str
+    status: Status
+    risk_score: float
+    violations: list[Violation]
+    summary: str | None = None
+    layers_used: list[Layer]
+    errors: dict[str, str] = Field(default_factory=dict)
+    latency_ms: int = 0
+
+
+class AdInput(BaseModel):
+    text: str = ""
+    source: str | None = None  # telegram / instagram / olx / uzum / web ...
+    url: str | None = None
+    use_llm: bool | None = None  # None -> по умолчанию анализатора
