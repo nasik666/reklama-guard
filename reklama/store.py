@@ -689,15 +689,17 @@ class Store(AccountsMixin):
             }
 
     def top_links(self, min_channels: int = 2, limit: int = 30) -> list[dict]:
-        """Контакты, которые встречаются в рекламе с кейсами в нескольких каналах — «связи нарушителей»."""
+        """«Связи нарушителей»: контакт (телефон, @бот, сайт) из рекламы в нескольких каналах — скорее всего, один
+        рекламодатель. Считаем по всем постам, похожим на рекламу, и по кейсам; кейсы показываем отдельно."""
         with self._conn() as c:
             rows = c.execute(
                 "SELECT e.kind, e.value, COUNT(DISTINCT p.channel) AS channels, COUNT(DISTINCT p.id) AS posts,"
                 " COUNT(DISTINCT c.id) AS cases, group_concat(DISTINCT p.channel) AS channel_list"
                 " FROM entities e JOIN posts p ON p.id=e.post_id"
                 " LEFT JOIN cases c ON c.post_id=p.id AND c.state<>'rejected'"
-                " GROUP BY e.kind, e.value HAVING cases > 0 AND channels >= ?"
-                " ORDER BY channels DESC, cases DESC LIMIT ?", (min_channels, limit)).fetchall()
+                " WHERE p.ad_score >= 2 OR c.id IS NOT NULL"
+                " GROUP BY e.kind, e.value HAVING channels >= ?"
+                " ORDER BY channels DESC, cases DESC, posts DESC LIMIT ?", (min_channels, limit)).fetchall()
         return [dict(r) | {"channel_list": sorted((r["channel_list"] or "").split(","))} for r in rows]
 
     def link_detail(self, kind: str, value: str) -> list[dict]:

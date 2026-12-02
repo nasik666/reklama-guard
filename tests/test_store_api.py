@@ -228,3 +228,12 @@ def test_sensitive_flag_passes_through():
 def test_own_channel_site_is_not_advertiser_contact():
     ents = {(e.kind, e.value) for e in extract_entities("Подробнее: UyJoylar.uz и jk-turkiston.uz", own_channel="uyjoylar")}
     assert ents == {("domain", "jk-turkiston.uz")}
+
+
+def test_links_found_before_any_case_is_opened(tmp_path):
+    s = Store(tmp_path / "l.db")
+    s.add_posts([{"id": "a", "channel": "ch1", "text": "Kvartira 500 mln so'm, tel +998 90 111 22 33", "ad_score": 3},
+                 {"id": "b", "channel": "ch2", "text": "Uy sotiladi, narxi 700 mln, +998 90 111 22 33", "ad_score": 3},
+                 {"id": "c", "channel": "ch3", "text": "Новости: +998 90 111 22 33", "ad_score": 0}])
+    links = s.top_links()
+    assert links[0]["value"] == "998901112233" and links[0]["channels"] == 2 and links[0]["cases"] == 0
