@@ -46,7 +46,7 @@ RULES: list[Rule] = [
     Rule("mc_ru_best", "misleading_claims", r"\b(?:сам(?:ый|ая|ое|ые)\s+)?лучш(?:ий|ая|ее|ие|его|ую)\b", 0.40, "превосходная степень"),
     Rule("mc_no1", "misleading_claims", r"(?:№|#)\s?1\b|\bномер\s+(?:1|один)\b|\b(?:1|bir)\s?-?\s?raqamli\b", 0.55, "«№1» без подтверждения"),
     Rule("mc_ru_most", "misleading_claims", r"\bсам(?:ый|ая|ое|ые|ых)\s+(?:дешев|дешёв|низк|выгодн|качественн|эффективн|быстр|надежн|надёжн|крут)\w*", 0.55, "превосходная степень"),
-    Rule("mc_uz_best", "misleading_claims", r"\beng\s+(?:yaxshi|arzon|sifatli|zo'r|ishonchli|tez|kuchli|samarali|foydali|past)\w*", 0.50, "превосходная степень"),
+    Rule("mc_uz_best", "misleading_claims", r"\beng\s+(?:yaxshi|arzon|sifatli|zo'r|ishonchli|tez|kuchli|samarali|foydali|past)\w*", 0.40, "превосходная степень"),
     Rule("mc_100_guarantee", "misleading_claims", r"\b100\s?%\s*(?:гарант\w*|результат\w*|эффект\w*|kafolat\w*|natija\w*|samara\w*)", 0.75, "100% гарантия"),
     Rule("mc_ru_guarantee", "misleading_claims", r"\bгарантир\w*\s+(?:результат|эффект|успех|выигрыш)\w*", 0.65, "гарантия результата"),
     Rule("mc_uz_guarantee", "misleading_claims", r"\b(?:kafolatlangan\s+(?:natija|samara|yutuq)\w*|(?:natija|samara)\w*\s+kafolat\w*)", 0.65, "гарантия результата"),
@@ -92,11 +92,19 @@ RULES: list[Rule] = [
     Rule("fg_crypto", "financial_guarantee", r"\b(?:forex|форекс|трейдинг\w*|trading|крипт\w*|kripto\w*|bitcoin|биткоин\w*|usdt|p2p)\b", 0.25, "крипто/форекс (проверить лицензию)"),
     # ---------- gambling (ст. 46) ----------
     Rule("gm_brands", "gambling", r"\b(?:казино|casino|kazino|букмекер\w*|bukmeker\w*|1x\s?bet|melbet|mostbet|pin-?up|betwinner|1win|джекпот|jackpot|рулетк\w*|ruletka|фриспин\w*|free\s?spin\w*)\b", 0.80, "азартные игры"),
-    Rule("gm_bets", "gambling", r"\bставк\w*\s+на\s+(?:спорт|матч|футбол|игр)\w*|\bsport\s*(?:ga)?\s+stavka\w*|\bstavka\s+(?:qiling|qo'ying|qilib|qiling)\b|\bслот\w*\b|\bslot(?:lar)?\b", 0.70, "ставки"),
+    Rule("gm_bets", "gambling", r"\bставк\w*\s+на\s+(?:спорт|матч|футбол|игр)\w*|\bsport\s*(?:ga)?\s+stavka\w*|\bstavka\s+(?:qiling|qo'ying|qilib)\b", 0.70, "ставки"),
+    Rule("gm_slots", "gambling", r"\bслот-?машин\w*|\bигров\w+\s+(?:автомат|слот)\w*|\bслот\w*\s+(?:онлайн|на\s+деньги|казино)\b|\bslot\w*\s+(?:o'yin\w*|onlayn|online)\b|\bo'yin\s+avtomat\w*", 0.70, "слоты / игровые автоматы"),
     # ---------- alcohol_tobacco (ст. 38-40) ----------
     Rule("at_alcohol", "alcohol_tobacco", r"\b(?:водк\w*|виски|коньяк\w*|ликёр\w*|ликер\w*|алкогол\w*|шампанск\w*|aroq\w*|konyak\w*|viski|alkogol\w*|vodka)\b", 0.75, "алкоголь"),
     Rule("at_beer_wine", "alcohol_tobacco", r"\b(?:пиво|пива|вино|вина\s+(?:красн|бел|сух)\w*|pivo|vino)\b", 0.45, "пиво/вино (ст. 39 — ограничения)"),
     Rule("at_tobacco", "alcohol_tobacco", r"\b(?:сигарет\w*|sigaret\w*|табак\w*|tamaki|кальян\w*|kalyan\w*|вейп\w*|vape\w*|veyp\w*|электронн\w+\s+сигарет\w*|elektron\s+sigaret\w*|iqos|heets|снюс|snus|насвай|nasvoy|elf\s?bar|hqd|pod-?систем\w*)\b", 0.75, "табак/никотин"),
+    # ---------- infant_formula (ст. 36) ----------
+    Rule("if_formula", "infant_formula", r"\bзаменител\w+\s+грудного\s+молока|\bдетск\w+\s+(?:молочн\w+\s+)?смес\w*|\bсмес\w*\s+для\s+(?:новорожд|младен|грудн)\w*|\bona\s+suti\s+o'rnini\s+bosuvchi\w*|\bbolalar\s+(?:sut\s+)?aralashma\w*", 0.65, "заменители грудного молока (ст. 36 — реклама запрещена)"),
+    # ---------- energy_drinks (ст. 37) ----------
+    Rule("ed_energy", "energy_drinks", r"\bэнергетик\w*|\bэнергетическ\w+\s+напит\w*|\benergetik\w*|\benergetik\s+ichimlik\w*|\bred\s?bull\b|\badrenaline\s+rush\b|\bflash\s?up\b|\bmonster\s+energy\b", 0.35, "энергетик: проверить предупреждение и запреты ст. 37"),
+    # ---------- weapons (ст. 41) ----------
+    Rule("wp_pyro", "weapons", r"\bпиротехник\w*|\bфейерверк\w*|\bпетард\w*|\bбенгальск\w+\s+огн\w*|\bpirotexnika\w*|\bfeyerverk\w*|\bpetarda\w*|\bmushak(?:bozlik)?\w*", 0.65, "пиротехника (ст. 41 — реклама запрещена)"),
+    Rule("wp_arms", "weapons", r"\b(?:травматическ|пневматическ|огнестрельн|газов)\w*\s+(?:пистолет|оружи|ружь|револьвер)\w*|\b(?:купить|продам|продаю|в\s+наличии)\s+(?:\w+\s+)?(?:оружи|пистолет|патрон|карабин)\w*|\bqurol\w*\s+(?:sotiladi|sotamiz|sotuvda)|\bo'q-dori\w*", 0.60, "оружие (ст. 41)"),
     # ---------- minors (ст. 17) ----------
     Rule("mn_ru", "minors", r"\b(?:дети|ребята|детишки|малыши),?\s+(?:\w+\s+){0,2}(?:попросите|скажите|уговорите)\s+(?:\w+\s+)?(?:родител|маму|папу|бабушк)\w*|\bпопроси\s+(?:маму|папу|родителей)\b", 0.70, "призыв к детям"),
     Rule("mn_uz", "minors", r"\b(?:onang|otang|ota-onang|ota-onangiz|onangiz|dadang|dadangiz)\w*\s*(?:dan)?\s+(?:\w+\s+){0,3}(?:so'ra|olib\s+berishini|sotib\s+olishini)\w*", 0.70, "призыв к детям"),
@@ -104,7 +112,11 @@ RULES: list[Rule] = [
 
 
 def _iter_texts(nt: NormalizedText):
+    """(in_text, текст для поиска). Варианты без гомоглифов имеют ту же длину, что original,
+    поэтому их совпадения отмечаются как найденные в original и подсвечиваются в исходном тексте."""
     yield "original", nt.original
+    for v in nt.variants:
+        yield "original", v
     if nt.text != nt.original:
         yield "normalized", nt.text
 
@@ -115,7 +127,9 @@ def apply_rules(nt: NormalizedText, rules: list[Rule] | None = None) -> list[Rul
     for in_text, text in _iter_texts(nt):
         for rule in rules or RULES:
             for m in rule.regex.finditer(text):
-                quote = m.group(0).strip()
+                # для вариантов цитату берём из исходного текста по тем же смещениям
+                src = nt.original if in_text == "original" else text
+                quote = src[m.start():m.end()].strip()
                 key = (rule.id, quote.lower())
                 if not quote or key in seen:
                     continue

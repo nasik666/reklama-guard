@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # Все варианты апострофа в o‘zbek / g‘alaba / ma'lumot приводим к ASCII '
 _APOSTROPHES = "ʻʼ‘’`´ʹ′‛"
@@ -36,6 +36,43 @@ _CYR2LAT = {
     "я": "ya", "ў": "o'", "қ": "q", "ғ": "g'", "ҳ": "h",
 }
 _VOWELS_CYR = set("аеёиоуэюяўАЕЁИОУЭЮЯЎ")
+
+
+# Визуально одинаковые буквы (гомоглифы): «1хВеt» (х, В, е — кириллица) должно ловиться как «1xBet».
+# Замена строго символ в символ, поэтому смещения в варианте текста совпадают с оригиналом.
+_CYR2LAT_CONF = {
+    "А": "A", "а": "a", "В": "B", "Е": "E", "е": "e", "К": "K", "к": "k", "М": "M", "Н": "H",
+    "О": "O", "о": "o", "Р": "P", "р": "p", "С": "C", "с": "c", "Т": "T", "У": "Y", "у": "y",
+    "Х": "X", "х": "x", "І": "I", "і": "i", "Ј": "J", "ј": "j", "Ѕ": "S", "ѕ": "s",
+}
+_LAT2CYR_CONF = {v: k for k, v in _CYR2LAT_CONF.items()}
+_WORD_RE = re.compile(r"\w+")
+
+
+def _is_cyr(c: str) -> bool:
+    return "CYRILLIC" in unicodedata.name(c, "")
+
+
+def _is_lat(c: str) -> bool:
+    return c.isascii() and c.isalpha()
+
+
+def homoglyph_variants(text: str) -> list[str]:
+    """Варианты текста, где слова со смесью латиницы и кириллицы приведены к одному письму.
+
+    Возвращает [латинизированный, кириллизированный] или [], если смешанных слов нет.
+    Длина каждого варианта равна длине исходного текста.
+    """
+    to_lat, to_cyr = list(text), list(text)
+    mixed = False
+    for m in _WORD_RE.finditer(text):
+        w = m.group(0)
+        if any(_is_cyr(c) for c in w) and any(_is_lat(c) for c in w):
+            mixed = True
+            for i, c in enumerate(w, m.start()):
+                to_lat[i] = _CYR2LAT_CONF.get(c, c)
+                to_cyr[i] = _LAT2CYR_CONF.get(c, c)
+    return ["".join(to_lat), "".join(to_cyr)] if mixed else []
 
 
 def normalize_apostrophes(text: str) -> str:
@@ -89,6 +126,8 @@ class NormalizedText:
     original: str
     text: str  # апострофы нормализованы, узбекская кириллица переведена в латиницу
     lang: str
+    # варианты original без смешения письма внутри слов (та же длина, что у original)
+    variants: list[str] = field(default_factory=list)
 
 
 def normalize(text: str) -> NormalizedText:
@@ -97,4 +136,4 @@ def normalize(text: str) -> NormalizedText:
     t = re.sub(r"[ \t ]+", " ", t).strip()
     lang = detect_lang(t)
     norm = cyr_to_lat(t) if lang in ("uz_cyrl", "mixed") and any(c in _UZ_CYRL_ONLY for c in t) else t
-    return NormalizedText(original=t, text=norm, lang=lang)
+    return NormalizedText(original=t, text=norm, lang=lang, variants=homoglyph_variants(t))

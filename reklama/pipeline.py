@@ -26,7 +26,8 @@ DEFAULT_ML_PATH = Path(__file__).resolve().parent.parent / "models" / "ml.joblib
 class FusionConfig:
     violation_threshold: float = 0.5
     review_threshold: float = 0.3
-    ml_min: float = 0.25        # ниже — вклад ML игнорируется (шум)
+    ml_min: float = 0.6         # ниже — вклад ML игнорируется. Высокий порог, пока ML обучен на десятках
+                                # примеров (CV micro-F1 ≈ 0.2); снизить после обучения на реальной разметке
     prior_weight_with_llm: float = 0.6  # насколько правила+ML влияют, если LLM уже отработала
 
 
@@ -89,12 +90,14 @@ class Analyzer:
         errors: dict[str, str] = {}
         layers_used: list[str] = []
         llm_on = self.llm is not None and (use_llm if use_llm is not None else True)
+        image_analyzed = False
 
         # OCR для изображений: текст нужен правилам и ML
         if image and llm_on:
             try:
                 ocr = self.llm.transcribe_image(image, image_media_type)
                 text = f"{text}\n{ocr}".strip() if ocr else text
+                image_analyzed = image_analyzed or bool(ocr)
             except Exception as e:
                 errors["ocr"] = str(e)
 
@@ -128,6 +131,7 @@ class Analyzer:
                     llm_viols.append(v)
                     l_scores[v.category] = max(l_scores.get(v.category, 0.0), v.confidence)
                 layers_used.append("llm")
+                image_analyzed = True
             except Exception as e:
                 errors["llm"] = f"{type(e).__name__}: {e}"
                 log.warning("LLM failed: %s", e)
@@ -142,6 +146,10 @@ class Analyzer:
             prior = noisy_or(r, m_eff)
             if "llm" in layers_used:
                 score = noisy_or(l_scores.get(cat, 0.0), cfg.prior_weight_with_llm * prior)
+                if cat not in l_scores:
+                    # LLM разобрала контекст и нарушения этой категории не нашла: её вердикт главный,
+                    # правила и ML могут поднять кейс максимум до «на проверку»
+                    score = min(score, cfg.violation_threshold - 0.01)
             else:
                 score = prior
             if cat in WEAK_CATEGORIES:  # слабые сигналы — максимум «на проверку»
@@ -181,8 +189,14 @@ class Analyzer:
 
         violations.sort(key=lambda v: v.confidence, reverse=True)
         risk = max((v.confidence for v in violations if v.category not in WEAK_CATEGORIES), default=0.0)
+        status = _status(risk, cfg)
+        if image and not image_analyzed:
+            # без OCR/LLM картинку никто не прочитал — «чисто» здесь было бы ложным выводом
+            errors["image"] = "изображение не проанализировано (LLM выключен или недоступен) — нужна ручная проверка"
+            if status == "clean":
+                status = "review"
         return AnalysisResult(
-            text=nt.original, normalized_text=nt.text, lang=nt.lang, status=_status(risk, cfg),
+            text=nt.original, normalized_text=nt.text, lang=nt.lang, status=status,
             risk_score=round(risk, 3), violations=violations, summary=summary, layers_used=layers_used,
             errors=errors, latency_ms=int((time.time() - t0) * 1000),
         )

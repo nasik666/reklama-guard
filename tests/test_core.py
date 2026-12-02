@@ -134,3 +134,56 @@ def test_llm_failure_degrades_gracefully(model_path):
     an.llm.analyze.side_effect = RuntimeError("network down")
     res = an.analyze("Зарабатывай от 300$ в день без вложений!")
     assert "llm" in res.errors and res.status == "violation"
+
+
+# ---------- P0-исправления (2 декабря) ----------
+@pytest.mark.parametrize("text,expected", [
+    ("1хВеt — лучшие коэффициенты!", "gambling"),          # х, В, е — кириллица внутри латинского бренда
+    ("Играй в кaзино онлайн", "gambling"),                 # латинская «a» внутри русского слова
+    ("Игровые автоматы онлайн, бонус новичкам", "gambling"),
+    ("Фейерверки и петарды к Новому году — оптом!", "weapons"),
+    ("Детская молочная смесь со скидкой", "infant_formula"),
+    ("Энергетик Flash Up — заряд на весь день", "energy_drinks"),
+])
+def test_rules_new_positive(text, expected):
+    assert expected in cats(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Слот для SIM-карты, 2 слота памяти",
+    "Bizning do'konda eng yaxshi narxlar! Yetkazib berish bepul.",
+])
+def test_rules_new_negative_no_violation(text):
+    an = Analyzer(ml_path=None, use_llm=False)
+    assert an.analyze(text).status != "violation"
+    assert "gambling" not in cats(text)
+
+
+def test_homoglyph_quote_points_to_original():
+    res = Analyzer(ml_path=None, use_llm=False).analyze("Ставь в 1хВеt сегодня")
+    gm = next(v for v in res.violations if v.category == "gambling")
+    ev = next(e for e in gm.evidence if e.source == "rules")
+    assert res.text[ev.start:ev.end] == ev.quote == "1хВеt"
+
+
+def test_llm_veto_caps_strong_rules(model_path):
+    """Правила уверены (0.9+), но LLM не нашла нарушения категории — максимум «на проверку»."""
+    an = Analyzer(ml_path=model_path, use_llm=False)
+    an.llm = MagicMock()
+    an.llm.analyze.return_value = LLMResult(violations=[], summary="Это не реклама азартных игр.")
+    res = an.analyze("Ставки на спорт запрещены в Узбекистане — новости. Казино закрыты.")
+    assert res.status != "violation"
+
+
+def test_image_without_llm_is_not_clean(model_path):
+    an = Analyzer(ml_path=model_path, use_llm=False)
+    res = an.analyze("", image=b"\x89PNG fake")
+    assert res.status == "review" and "image" in res.errors
+
+
+def test_llm_schema_allows_all_categories():
+    from reklama.llm import OUTPUT_SCHEMA
+    from reklama.taxonomy import CATEGORY_IDS
+    enum = OUTPUT_SCHEMA["properties"]["violations"]["items"]["properties"]["category"]["enum"]
+    assert set(enum) == set(CATEGORY_IDS)
+    assert {"unmarked_advertising", "other_violation", "weapons"} <= set(enum)
