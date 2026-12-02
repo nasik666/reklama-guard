@@ -70,7 +70,7 @@ class Analyzer:
             pass  # общий экземпляр ML (не грузим модель второй раз)
         elif "ml" in layers and ml_path and Path(ml_path).exists():
             self.ml = MLClassifier.load(ml_path)
-        elif "ml" in layers:
+        elif "ml" in layers and ml_path:  # ml_path=None — анализатор намеренно без своей модели
             log.warning("ML model not found at %s — run scripts/train.py; ML layer disabled", ml_path)
 
         if use_llm is None:

@@ -127,6 +127,9 @@ class LLMResult:
 
 class LLMAnalyzer:
     def __init__(self, client: anthropic.Anthropic | None = None, model: str = MODEL, effort: str = EFFORT):
+        if client is None and not os.getenv("ANTHROPIC_API_KEY", "").strip():
+            # пустой ключ из .env.example SDK принимает, и ошибка всплыла бы только при первом разборе
+            raise RuntimeError("ANTHROPIC_API_KEY не задан — работают только правила и ML")
         self.client = client or anthropic.Anthropic()
         self.model = model
         self.effort = effort

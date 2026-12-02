@@ -81,6 +81,7 @@ export function UsersPage() {
                         onClick={() => {
                           const pw = window.prompt(s.users.newPassword);
                           if (pw && pw.length >= 8) update.mutate({ id: u.id, body: { password: pw } });
+                          else if (pw) window.alert(s.users.password); // «Пароль (от 8 символов)»
                         }}>{s.users.resetPassword}</button>
                       {!self && (
                         <>
