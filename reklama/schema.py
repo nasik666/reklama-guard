@@ -39,6 +39,8 @@ class AnalysisResult(BaseModel):
     layers_used: list[Layer]
     errors: dict[str, str] = Field(default_factory=dict)
     latency_ms: int = 0
+    is_ad: bool | None = None       # мнение LLM: реклама ли это вообще (None — LLM не запускалась)
+    llm_model: str | None = None
 
 
 class AdInput(BaseModel):

@@ -19,3 +19,10 @@ def format_articles(numbers: tuple[int, ...] | list[int]) -> str:
     arts = load_articles()
     parts = [f"Статья {n}. {arts[n]['title']}\n{arts[n]['text']}" for n in numbers if n in arts]
     return "\n\n".join(parts)
+
+
+def law_version() -> str:
+    """Короткий хэш файла с текстом закона: сохраняется с каждым вердиктом (какая редакция закона применялась)."""
+    import hashlib
+
+    return hashlib.sha256(LAW_PATH.read_bytes()).hexdigest()[:12] if LAW_PATH.exists() else "none"

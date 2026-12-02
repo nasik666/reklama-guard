@@ -29,6 +29,7 @@ class FusionConfig:
     ml_min: float = 0.6         # ниже — вклад ML игнорируется. Высокий порог, пока ML обучен на десятках
                                 # примеров (CV micro-F1 ≈ 0.2); снизить после обучения на реальной разметке
     prior_weight_with_llm: float = 0.6  # насколько правила+ML влияют, если LLM уже отработала
+    llm_unsure: float = 0.4     # уверенность LLM «low» (см. llm.CONFIDENCE) — максимум «на проверку»
 
 
 def noisy_or(*ps: float) -> float:
@@ -58,11 +59,16 @@ class Analyzer:
         use_llm: bool | None = None,
         fusion: FusionConfig | None = None,
         layers: tuple[str, ...] = ("rules", "ml", "llm"),
+        llm_model: str | None = None,
+        llm_effort: str | None = None,
+        ml: MLClassifier | None = None,
     ):
         self.fusion = fusion or FusionConfig()
         self.layers = layers
-        self.ml: MLClassifier | None = None
-        if "ml" in layers and ml_path and Path(ml_path).exists():
+        self.ml: MLClassifier | None = ml if "ml" in layers else None
+        if self.ml is not None:
+            pass  # общий экземпляр ML (не грузим модель второй раз)
+        elif "ml" in layers and ml_path and Path(ml_path).exists():
             self.ml = MLClassifier.load(ml_path)
         elif "ml" in layers:
             log.warning("ML model not found at %s — run scripts/train.py; ML layer disabled", ml_path)
@@ -74,7 +80,8 @@ class Analyzer:
             try:
                 from .llm import LLMAnalyzer
 
-                self.llm = LLMAnalyzer()
+                kw = {k: v for k, v in (("model", llm_model), ("effort", llm_effort)) if v}
+                self.llm = LLMAnalyzer(**kw)
             except Exception as e:  # нет ключа/SDK — работаем офлайн
                 log.warning("LLM layer disabled: %s", e)
 
@@ -119,12 +126,16 @@ class Analyzer:
         l_scores: dict[str, float] = {}
         llm_viols = []
         summary = None
+        is_ad = None
+        llm_model = None
         if llm_on and (nt.original or image):
             hints = sorted({f"{h.category}: «{h.quote}» ({h.note})" if h.quote else f"{h.category}: {h.note}" for h in hits})
             hints += [f"{c}: ML p={p:.2f}" for c, p in m_scores.items() if p >= 0.5]
             try:
                 res = self.llm.analyze(nt.original, image=image, image_media_type=image_media_type, hints=hints, source=source)
                 summary = res.summary
+                is_ad = res.is_ad
+                llm_model = getattr(res, "model", "") or None
                 for v in res.violations:
                     if _find(v.quote, nt.original) is None and _find(v.quote, nt.text) is None and not image:
                         v.confidence *= 0.7  # цитата не найдена дословно — снижаем доверие
@@ -146,9 +157,9 @@ class Analyzer:
             prior = noisy_or(r, m_eff)
             if "llm" in layers_used:
                 score = noisy_or(l_scores.get(cat, 0.0), cfg.prior_weight_with_llm * prior)
-                if cat not in l_scores:
-                    # LLM разобрала контекст и нарушения этой категории не нашла: её вердикт главный,
-                    # правила и ML могут поднять кейс максимум до «на проверку»
+                if cat not in l_scores or l_scores[cat] <= cfg.llm_unsure:
+                    # LLM разобрала контекст и нарушения не нашла (или сама сомневается, confidence «low»):
+                    # её вердикт главный, правила и ML могут поднять кейс максимум до «на проверку»
                     score = min(score, cfg.violation_threshold - 0.01)
             else:
                 score = prior
@@ -198,5 +209,6 @@ class Analyzer:
         return AnalysisResult(
             text=nt.original, normalized_text=nt.text, lang=nt.lang, status=status,
             risk_score=round(risk, 3), violations=violations, summary=summary, layers_used=layers_used,
-            errors=errors, latency_ms=int((time.time() - t0) * 1000),
+            errors=errors, latency_ms=int((time.time() - t0) * 1000), is_ad=is_ad,
+            llm_model=llm_model,
         )

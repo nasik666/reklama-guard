@@ -83,10 +83,11 @@ pip install -r requirements.txt
 cp .env.example .env && export $(grep -v '^#' .env | xargs)   # ANTHROPIC_API_KEY для слоя LLM
 
 python scripts/train.py --data data/seed.jsonl --cv 5           # обучить ML-слой → models/ml.joblib
-python -m pytest -q                                              # 111 тестов
+python -m pytest -q                                              # 125 тестов
 
 uvicorn apps.api:app --reload --port 8000                        # http://localhost:8000/docs
-streamlit run apps/dashboard.py                                  # дашборд
+python scripts/monitor.py --input data/raw_telegram.jsonl --limit 500   # посты → SQLite → Haiku → Opus → кейсы
+streamlit run apps/dashboard.py                                  # дашборд (старый, на Streamlit)
 TELEGRAM_BOT_TOKEN=... python apps/bot.py                        # бот (нужен запущенный API)
 ```
 
@@ -131,6 +132,9 @@ python scripts/evaluate.py --data data/test.jsonl --configs rules ml rules+ml fu
 | `REKLAMA_LLM_MODEL` | `claude-opus-5-5` | модель |
 | `REKLAMA_LLM_EFFORT` | `medium` | `low` быстрее и дешевле; проверить на eval, держится ли качество |
 | `REKLAMA_EXPLAIN_LANG` | `ru` | `uz` — объяснения на узбекском |
+| `REKLAMA_TRIAGE_MODEL` | `claude-haiku-5-5` | модель отбора в мониторинге |
+| `REKLAMA_TRIAGE_EFFORT` | `low` | effort для отбора |
+| `REKLAMA_DB` | `data/reklama.db` | файл SQLite |
 
 Как устроен вызов:
 - Текст закона (~44k символов, **18 045 токенов** вместе с инструкцией) лежит в system-промпте с `cache_control`, поэтому повторные запросы читают его из кэша.
@@ -179,9 +183,10 @@ python scripts/evaluate.py --data data/test.jsonl --configs rules ml rules+ml fu
 ## Структура
 
 ```
-reklama/   taxonomy · normalize · rules · ml · llm · law · pipeline · schema · data
+reklama/   taxonomy · normalize · rules · ml · llm · law · pipeline · schema · data · entities · store · monitor · warning
 apps/      api (FastAPI) · bot (aiogram) · dashboard · labeler (Streamlit) · format
-scripts/   build_law · train · evaluate · gen_synthetic · collect_telegram
+scripts/   build_law · train · evaluate · gen_synthetic · collect_telegram · monitor
+docs/      ARCHITECTURE · API · ROADMAP
 law/       zru776_ru.json — 53 статьи ЗРУ-776 (lex.uz, обновить: python scripts/build_law.py)
 data/      seed.jsonl
 tests/     test_core.py

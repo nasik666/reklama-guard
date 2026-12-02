@@ -12,6 +12,9 @@ train:
 synthetic:
 	$(PY) scripts/gen_synthetic.py --per-cell 8 --out data/synthetic.jsonl
 
+monitor:
+	$(PY) scripts/monitor.py --input $(wildcard data/raw_telegram.jsonl) --limit 500
+
 eval:
 	$(PY) scripts/evaluate.py --data data/seed.jsonl --configs rules ml rules+ml
 

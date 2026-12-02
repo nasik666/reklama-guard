@@ -1,0 +1,126 @@
+"""Мониторинг в две ступени.
+
+1. Отбор (triage): правила + ML + дешёвая модель (Haiku) для каждого нового поста.
+2. Полный разбор (full): сильная модель (Opus) только для постов, где отбор нашёл нарушение или «на проверку»
+   и признал материал рекламой. По результату полного разбора заводится кейс в очереди инспектора.
+
+Без LLM обе ступени сводятся к правилам + ML, кейсы заводятся по их результату.
+Запись в SQLite идёт из основного потока, параллельны только вызовы анализа.
+"""
+
+from __future__ import annotations
+
+import logging
+import mimetypes
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .llm import TRIAGE_EFFORT, TRIAGE_MODEL
+from .pipeline import DEFAULT_ML_PATH, WEAK_CATEGORIES, Analyzer
+from .schema import AnalysisResult
+from .store import Store, text_hash
+
+log = logging.getLogger("reklama.monitor")
+COMPLAINTS_DIR = Path(__file__).resolve().parent.parent / "data" / "complaints"
+
+
+def needs_full(r: AnalysisResult) -> bool:
+    return (r.status in ("violation", "review") and r.is_ad is not False
+            and any(v.category not in WEAK_CATEGORIES for v in r.violations))
+
+
+def build_analyzers(use_llm: bool | None = None, ml_path=DEFAULT_ML_PATH) -> tuple[Analyzer, Analyzer]:
+    """(triage, full) с общей ML-моделью. Без ключа/LLM оба анализатора работают на правилах + ML."""
+    full = Analyzer(ml_path=ml_path, use_llm=use_llm)
+    triage = Analyzer(ml_path=None, use_llm=use_llm if full.llm is not None else False, ml=full.ml,
+                      llm_model=TRIAGE_MODEL, llm_effort=TRIAGE_EFFORT)
+    return triage, full
+
+
+def _image(post: dict) -> tuple[bytes | None, str]:
+    p = post.get("photo_path")
+    if p and Path(p).exists():
+        return Path(p).read_bytes(), mimetypes.guess_type(p)[0] or "image/jpeg"
+    return None, "image/jpeg"
+
+
+@dataclass
+class RunReport:
+    triaged: int = 0
+    full: int = 0
+    cases: int = 0
+    not_ads: int = 0
+    errors: list[str] = field(default_factory=list)
+
+
+class Monitor:
+    def __init__(self, store: Store, triage: Analyzer, full: Analyzer, workers: int = 4):
+        self.store, self.triage, self.full, self.workers = store, triage, full, workers
+
+    def run(self, limit: int = 100, full_limit: int | None = None) -> RunReport:
+        """Обработать до `limit` новых постов. full_limit ограничивает число дорогих полных разборов."""
+        rep = RunReport()
+        posts = self.store.pending_posts("triage", limit)
+        two_stage = self.full.llm is not None and self.full is not self.triage
+        with ThreadPoolExecutor(self.workers) as ex:
+            triaged = list(zip(posts, ex.map(lambda p: self._safe(self.triage, p), posts)))
+        for post, res in triaged:
+            if res is None:
+                rep.errors.append(post["id"])
+                continue
+            rep.triaged += 1
+            rep.not_ads += res.is_ad is False
+            aid = self.store.save_analysis(post["id"], "triage", res)
+            if needs_full(res) and not two_stage:  # без второй ступени кейс заводится по отбору
+                rep.cases += self.store.upsert_case(post["id"], aid, res) is not None
+        # очередь полного разбора берётся из базы: отложенные лимитом посты дообработаются в следующий раз
+        to_full = self.store.pending_full(full_limit if full_limit is not None else 10_000) if two_stage else []
+        with ThreadPoolExecutor(self.workers) as ex:
+            fulls = list(zip(to_full, ex.map(lambda p: self._safe(self.full, p), to_full)))
+        for post, res in fulls:
+            if res is None:
+                rep.errors.append(post["id"])
+                continue
+            rep.full += 1
+            aid = self.store.save_analysis(post["id"], "full", res)
+            rep.cases += self.store.upsert_case(post["id"], aid, res) is not None
+        return rep
+
+    @staticmethod
+    def _safe(analyzer: Analyzer, post: dict) -> AnalysisResult | None:
+        try:
+            return Monitor._run_static(analyzer, post)
+        except Exception as e:  # один битый пост не должен останавливать весь прогон
+            log.warning("analysis failed for %s: %s", post.get("id"), e)
+            return None
+
+    @staticmethod
+    def _run_static(analyzer: Analyzer, post: dict) -> AnalysisResult:
+        img, mt = _image(post)
+        return analyzer.analyze(post["text"], image=img, image_media_type=mt, source=post.get("source"))
+
+    def complaint(self, text: str, url: str | None = None, image: bytes | None = None,
+                  image_media_type: str = "image/jpeg", source: str = "complaint") -> dict:
+        """Жалоба гражданина: сразу полный разбор. Повторная жалоба на тот же текст склеивается с кейсом."""
+        h = text_hash(text) if text.strip() else None
+        existing = self.store.find_by_hash(h) if h else None
+        if existing and existing.get("case_id"):  # склейка: повторный анализ не нужен, кейс поднимается в очереди
+            self.store.add_complaint(existing["case_id"], url=url)
+            return {"case_id": existing["case_id"], "merged": True, "result": None}
+        post_id = f"cmp-{uuid.uuid4().hex[:12]}"
+        res = self.full.analyze(text, image=image, image_media_type=image_media_type, source=source)
+        photo = None
+        if image:  # оригинал как доказательство: пост могут удалить, а файл останется
+            ext = mimetypes.guess_extension(image_media_type) or ".jpg"
+            photo = COMPLAINTS_DIR / f"{post_id}{ext}"
+            photo.parent.mkdir(parents=True, exist_ok=True)
+            photo.write_bytes(image)
+        self.store.add_posts([{"id": post_id, "text": res.text or text or "[изображение без текста]", "url": url,
+                               "source": source, "channel": None, "photo": str(photo) if photo else None}])
+        aid = self.store.save_analysis(post_id, "full", res)
+        # жалоба создаёт кейс, только если система видит признаки; иначе остаётся в базе как пост без кейса
+        case_id = (self.store.upsert_case(post_id, aid, res, origin="complaint", complaint=True)
+                   if needs_full(res) or res.errors.get("image") else None)
+        return {"case_id": case_id, "merged": False, "post_id": post_id, "result": res}
