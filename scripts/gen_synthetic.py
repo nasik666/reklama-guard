@@ -62,7 +62,11 @@ def prompt(cat_id: str, lang: str, n: int, negative: bool) -> str:
     if negative:
         task = (f"Сгенерируй {n} ЗАКОННЫХ рекламных объявлений из той же тематики, что и категория «{c.name_ru}», "
                 f"которые НЕ нарушают закон, но внешне похожи на нарушения (трудные негативы): та же лексика, "
-                f"но с раскрытыми условиями, без гарантий, с лицензией, без преувеличений. Для них labels = [].")
+                f"но с раскрытыми условиями, без гарантий, с лицензией, без преувеличений. Для них labels = []. "
+                f"Примерно треть сделай случаями, к которым закон о рекламе не применяется (ст. 2 ЗРУ-776): "
+                f"частное объявление физлица без предпринимательской деятельности («продаю свой…», п. 5) или пост "
+                f"магазина в СОБСТВЕННОМ канале об ассортименте, новинках, акциях и скидках (п. 9). Во всех "
+                f"чистых объявлениях цены только в сумах.")
     else:
         task = (f"Сгенерируй {n} рекламных объявлений, содержащих нарушение категории «{c.name_ru}» ({c.description}). "
                 f"Нарушения должны быть разной степени явности: от грубых до завуалированных. Если объявление "
@@ -102,7 +106,10 @@ def generate(client, model, cat, lang, n, negative):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--categories", nargs="+", default=[c for c in CATEGORY_IDS if c not in WEAK_CATEGORIES])
+    # «иное нарушение» и скрытую рекламу ловит только LLM по контексту — для ML их не генерируем
+    llm_only = {"other_violation", "unmarked_advertising"}
+    ap.add_argument("--categories", nargs="+",
+                    default=[c for c in CATEGORY_IDS if c not in WEAK_CATEGORIES and c not in llm_only])
     ap.add_argument("--langs", nargs="+", default=list(LANGS), choices=list(LANGS))
     ap.add_argument("--per-cell", type=int, default=8)
     ap.add_argument("--no-negatives", action="store_true")

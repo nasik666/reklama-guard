@@ -104,7 +104,9 @@ class MLClassifier:
         if not hasattr(est, "coef_"):
             return []  # класс не встречался в обучении
         x = feats.transform([text]).tocsr()
-        names = feats.get_feature_names_out()
+        names = getattr(self, "_names", None)
+        if names is None:  # ~200k имён признаков: строим один раз, а не на каждый текст
+            names = self._names = feats.get_feature_names_out()
         coef = est.coef_[0]
         contrib = [(x.data[i] * coef[j], names[j]) for i, j in enumerate(x.indices) if names[j].startswith("word__")]
         contrib.sort(reverse=True)

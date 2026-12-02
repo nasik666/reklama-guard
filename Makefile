@@ -6,8 +6,8 @@ install:
 law:
 	$(PY) scripts/build_law.py
 
-train:
-	$(PY) scripts/train.py --data data/seed.jsonl $(wildcard data/synthetic.jsonl) --cv 5
+train:  # рабочая модель: seed + ФАС (data/external, см. scripts/import_fas.py) + синтетика
+	$(PY) scripts/train.py --data data/seed.jsonl $(wildcard data/external/fas/fas_train.jsonl) data/synthetic_train.jsonl --val 0
 
 synthetic:
 	$(PY) scripts/gen_synthetic.py --per-cell 8 --out data/synthetic.jsonl
