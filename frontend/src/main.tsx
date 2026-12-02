@@ -11,6 +11,7 @@ import { CasePage } from "./pages/CasePage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { FeedPage } from "./pages/FeedPage";
 import { LinksPage } from "./pages/LinksPage";
+import { PostPage } from "./pages/PostPage";
 import { LoginPage } from "./pages/LoginPage";
 import { SourcesPage } from "./pages/SourcesPage";
 import { UsersPage } from "./pages/UsersPage";
@@ -54,6 +55,7 @@ const router = createBrowserRouter([
     children: [
       { path: "/", element: <FeedPage /> },
       { path: "/cases/:id", element: <CasePage /> },
+      { path: "/posts/:id", element: <PostPage /> },
       { path: "/dashboard", element: <DashboardPage /> },
       { path: "/links", element: <LinksPage /> },
       { path: "/sources", element: <SourcesPage /> },

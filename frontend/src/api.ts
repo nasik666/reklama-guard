@@ -294,6 +294,41 @@ export interface FeedItem {
   categories: string[];
   origin: "monitoring" | "complaint" | null;
   complaints: number | null;
+  copies: number; // сколько ещё раз эта реклама собрана (копии текста)
+  copy_channels: number;
+  dup_case: CaseRef | null; // разобранный кейс среди копий этой рекламы
+  contact_case: (CaseRef & { kind: EntityWithRelated["kind"]; value: string }) | null; // кейс с тем же контактом
+}
+
+export interface CaseRef {
+  id: number;
+  state: CaseState;
+  ai_status: Status | null;
+}
+
+/** Пост из ленты без AI-разбора. */
+export interface PostView {
+  post: {
+    id: string;
+    source: string | null;
+    channel: string | null;
+    url: string | null;
+    text: string;
+    date: string | null;
+    views: number | null;
+    ad_score: number;
+    media_kind: "image" | "video" | null;
+    has_video: boolean;
+    links: string[];
+  };
+  prelim: AnalysisResult | null;
+  case: CaseRef | null;
+  copy_posts: { post_id: string; channel: string | null; url: string | null; date: string | null; case_id: number | null; state: CaseState | null }[];
+  entities: { kind: EntityWithRelated["kind"]; value: string; raw: string; elsewhere: number }[];
+  copies: number;
+  copy_channels: number;
+  dup_case: CaseRef | null;
+  contact_case: (CaseRef & { kind: EntityWithRelated["kind"]; value: string }) | null;
 }
 
 export interface Feed {
@@ -312,6 +347,9 @@ export const api = {
   stats: () => request<Stats & { sources: number; ai_used_today: number; ai_daily_limit: number }>("/stats"),
   feed: (f: { tab: FeedTab; source_id?: number | null; q?: string; only_ads?: boolean; limit?: number }) =>
     request<Feed>(`/feed${qs({ ...f, only_ads: f.only_ads === undefined ? undefined : String(f.only_ads) })}`),
+  post: (postId: string) => request<PostView>(`/posts/${encodeURIComponent(postId)}`),
+  postMediaUrl: (postId: string, kind: "main" | "video" = "main") =>
+    `/api/posts/${encodeURIComponent(postId)}/media${kind === "video" ? "?kind=video" : ""}`,
   openPost: (postId: string) => request<{ case_id: number }>(`/feed/${encodeURIComponent(postId)}/open`, { method: "POST" }),
   case: (id: number) => request<CaseCard>(`/cases/${id}`),
   mediaUrl: (id: number, kind: "main" | "video" = "main") => `/api/cases/${id}/media${kind === "video" ? "?kind=video" : ""}`,

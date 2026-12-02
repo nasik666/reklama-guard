@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { AnalysisResult, CaseState, Layer, Status, Violation } from "../api";
 import { useCategoryName, useStrings } from "../session";
 
@@ -172,6 +172,33 @@ export function DraftText({ text }: { text: string }) {
         if (!line.trim()) return <div key={i} className="h-2" />;
         return <p key={i}>{inline(line)}</p>;
       })}
+    </div>
+  );
+}
+
+/** Фото или видео. hidden: размыто до клика (чувствительный контент или файл, который AI ещё не смотрел).
+ *  lazy: видео не скачивается, пока не нажали ▶ (видео Telegram качается с CDN при первом просмотре). */
+export function MediaView({ src, kind, hidden, hiddenText, lazy }: {
+  src: string; kind: "image" | "video"; hidden: boolean; hiddenText?: string; lazy?: boolean;
+}) {
+  const s = useStrings();
+  const [shown, setShown] = useState(!hidden);
+  const media =
+    kind === "video" ? (
+      <video src={src} controls={shown} preload={lazy ? "none" : "metadata"} className="max-h-[480px] w-full rounded-lg bg-black" />
+    ) : (
+      <img src={src} alt={s.card.media.image} className="max-h-[520px] rounded-lg border border-line object-contain" />
+    );
+  if (shown) return media;
+  return (
+    <div className="relative min-h-40 overflow-hidden rounded-lg">
+      <div className="pointer-events-none blur-2xl" aria-hidden>{media}</div>
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/70 p-4 text-center">
+        <p className="max-w-sm text-sm font-medium">▲ {hiddenText ?? s.card.sensitive}</p>
+        <button type="button" onClick={() => setShown(true)} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
+          {s.card.show}
+        </button>
+      </div>
     </div>
   );
 }

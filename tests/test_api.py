@@ -305,3 +305,44 @@ def test_dashboard_funnel_and_ai_cost(app_env):
     assert abs(cost_usd("claude-opus-5-5", {"input": 1_000_000}) - 4.0) < 1e-9 and cost_usd("unknown", {"input": 1}) is None
     ch = {r["channel"]: r for r in st["by_channel"]}
     assert ch["ch_a"]["ad_like"] == 1 and ch["ch_a"]["decided"] == 1 and ch["ch_b"]["waiting"] == 0
+
+
+AD = ("Kvartira sotiladi! Chilonzor tumani, 3 xonali, 85 kv.m, yevroremont, mebel bilan. Narxi 65 000 $ dan. "
+      "Ipoteka mumkin. Tel: +998 90 123 45 67, yozing @uy_sotuv_admin")
+
+
+def test_dedup_fingerprint_handles_footers_scripts_and_short_texts():
+    from reklama.dedup import fingerprint, similarity
+    a = fingerprint(AD)
+    b = fingerprint("🔥🔥 " + AD + "\n\n👉 Obuna bo'ling: @uyjoylar https://t.me/uyjoylar")
+    assert similarity(a, b) >= 0.8                                            # подпись канала и эмодзи не мешают
+    cyr = fingerprint("Квартира сотилади! Чилонзор тумани, 3 хонали, 85 кв.м, евроремонт, мебел билан. Нархи 65 000 $ дан. "
+                      "Ипотека мумкин. Тел: +998 90 123 45 67, ёзинг. Тошкент шаҳри")
+    assert similarity(a, cyr) >= 0.8                                         # узбекская кириллица -> латиница: та же реклама
+    assert fingerprint("Реклама") == frozenset() and similarity(a, fingerprint("Ob-havo: Toshkentda +12, quyoshli. "
+                                                                               "Ertaga yomg'ir kutilmoqda, shamol kuchayadi.")) == 0
+
+
+def test_copies_marked_in_feed_and_post_view_without_ai(app_env):
+    boss, worker, _, state = app_env
+    boss.post("/posts", json=[
+        {"id": "a1", "channel": "ch_a", "text": AD},
+        {"id": "b1", "channel": "ch_b", "text": "🔥 " + AD + "\nObuna bo'ling @ch_b"},             # копия в другом канале
+        {"id": "c1", "channel": "ch_c", "text": "Uy sotiladi, Yunusobod, 2 xona. Narxi 40 000 $. Yozing @uy_sotuv_admin"},
+    ])
+    assert state["store"].get_post("b1")["dup_of"] == "a1"
+    cid = worker.post("/feed/a1/open").json()["case_id"]
+    items = {i["post_id"]: i for i in worker.get("/feed?tab=found").json()["items"]}
+    assert items["b1"]["dup_case"]["id"] == cid and items["b1"]["copies"] == 1
+    assert items["c1"]["dup_case"] is None and items["c1"]["contact_case"]["id"] == cid   # другой текст, тот же контакт
+    full = state["analyzer"]
+    full.llm = MagicMock(model="claude-opus-5-5")
+    try:
+        v = worker.get("/posts/b1").json()                                    # просмотр без AI
+        assert full.llm.analyze.call_count == 0
+    finally:
+        full.llm = None
+    assert v["case"] is None and v["dup_case"]["id"] == cid and v["prelim"]["status"] in ("violation", "review")
+    assert [x["post_id"] for x in v["copy_posts"]] == ["a1"] and v["copy_posts"][0]["case_id"] == cid
+    assert worker.get("/posts/b1/media").status_code == 404 and worker.get("/posts/nope").status_code == 404
+    assert any(x["post_id"] == "b1" for x in worker.get(f"/cases/{cid}").json()["same_text"])

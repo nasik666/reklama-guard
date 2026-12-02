@@ -95,14 +95,15 @@ class Monitor:
             rep.cases += self.store.upsert_case(post["id"], aid, res) is not None
         return rep
 
-    def review(self, post_id: str, actor: str, daily_limit: int) -> int:
-        """Инспектор открыл пост в ленте: AI-юрист проверяет его сейчас (если ещё не проверял), появляется кейс.
-        Дневной лимит разборов защищает бюджет LLM. Возвращает id кейса."""
+    def review(self, post_id: str, actor: str, daily_limit: int, force: bool = False) -> int:
+        """Инспектор нажал «Проверить AI-юристом»: AI-юрист проверяет пост сейчас (если ещё не проверял), появляется
+        кейс. force — перепроверить уже разобранный пост (решение инспектора сохраняется). Дневной лимит разборов
+        защищает бюджет LLM. Возвращает id кейса."""
         post = self.store.get_post(post_id)
         if post is None:
             raise KeyError(post_id)
         case_id = self.store.case_for_post(post_id)
-        if case_id is not None and self.store.has_full_analysis(post_id):
+        if case_id is not None and self.store.has_full_analysis(post_id) and not force:
             return case_id
         if self.full.llm is not None and self.store.ai_reviews_today() >= daily_limit:
             raise BudgetExceeded(daily_limit)

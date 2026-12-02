@@ -29,6 +29,8 @@ FastAPI, `uvicorn apps.api:app --port 8000`, интерактивная доку
 | Метод | Путь | Кто | Что делает |
 |---|---|---|---|
 | GET | `/feed?tab=found&source_id=&q=&only_ads=true&limit=&offset=` | вошедший | лента. `found` — найдено сборщиком, ещё без AI (по предварительной оценке правил и ML); `checked`, `complaints`, `expert`, `confirmed`, `rejected`, `all`. В ответе `counts` по вкладкам |
+| GET | `/posts/{post_id}` | вошедший | пост **без AI**: текст, предварительная оценка (правила + ML), кейс, если есть; копии рекламы `copy_posts`, `dup_case` (разобранный кейс среди копий), `contact_case` (кейс с тем же контактом в другом канале), контакты |
+| GET | `/posts/{post_id}/media?kind=main\|video` | вошедший | фото поста или видео; видео Telegram скачивается при первом запросе (AI не вызывается) |
 | POST | `/feed/{post_id}/open` | вошедший | **AI-юрист проверяет пост сейчас** (один раз), создаётся кейс → `{"case_id"}`. 429 — исчерпан дневной лимит `REKLAMA_AI_DAILY_LIMIT` |
 | GET | `/sources` | вошедший | источники со статусом последнего обхода и числом постов |
 | POST | `/sources` | начальник | `{"kind": "telegram"/"web"/"rss", "target", "title"?, "interval_min"}`; для Telegram можно `@channel` или ссылку |

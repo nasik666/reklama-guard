@@ -15,11 +15,13 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .costs import cost_usd
+from .dedup import DupIndex, fingerprint
 from .entities import extract_entities
 from .law import law_version
 from .pipeline import WEAK_CATEGORIES
@@ -352,9 +354,14 @@ class Store(AccountsMixin):
             # миграция старых баз: новые колонки постов
             cols = {r[1] for r in c.execute("PRAGMA table_info(posts)")}
             for col, ddl in (("source_id", "INTEGER"), ("ad_score", "INTEGER NOT NULL DEFAULT 0"), ("media_url", "TEXT"),
-                             ("links", "TEXT"), ("video_path", "TEXT")):
+                             ("links", "TEXT"), ("video_path", "TEXT"), ("dup_of", "TEXT")):
                 if col not in cols:
                     c.execute(f"ALTER TABLE posts ADD COLUMN {col} {ddl}")
+            c.execute("CREATE INDEX IF NOT EXISTS ix_posts_dup ON posts(dup_of)")
+        self._dup: DupIndex | None = None  # отпечатки текстов для поиска копий, строится при первом добавлении
+        self._dup_lock = threading.Lock()
+        if "dup_of" not in cols:  # база старше поиска копий — разметить уже собранные посты один раз
+            self.recompute_duplicates()
 
     @contextmanager
     def _conn(self):
@@ -382,8 +389,10 @@ class Store(AccountsMixin):
 
     # ---------- посты ----------
     def add_posts(self, rows: list[dict]) -> int:
-        """Добавить посты (формат collect_telegram.py). Уже существующие id пропускаются. Возвращает число новых."""
+        """Добавить посты (формат collect_telegram.py). Уже существующие id пропускаются. Возвращает число новых.
+        Новый пост, похожий на уже собранный, получает dup_of — id первого поста этой рекламы."""
         added = 0
+        new: list[tuple[str, str]] = []
         with self._conn() as c:
             for r in rows:
                 text = r.get("text") or ""
@@ -398,12 +407,93 @@ class Store(AccountsMixin):
                      json.dumps(r["links"]) if r.get("links") else None))
                 if cur.rowcount:
                     added += 1
+                    new.append((str(r["id"]), text))
                     # контакты ищем и в тексте, и в ссылках, спрятанных под словами
                     ent_text = text + ("\n" + "\n".join(r["links"]) if r.get("links") else "")
                     for e in extract_entities(ent_text, own_channel=r.get("channel")):
                         c.execute("INSERT OR IGNORE INTO entities(post_id, kind, value, raw) VALUES (?,?,?,?)",
                                   (str(r["id"]), e.kind, e.value, e.raw))
+            if new:
+                self._link_duplicates(c, new)
         return added
+
+    # ---------- копии одной рекламы ----------
+    def _dup_index(self, c) -> DupIndex:
+        if self._dup is None:
+            idx = DupIndex()
+            for pid, text in c.execute("SELECT id, text FROM posts ORDER BY COALESCE(date, collected_at), collected_at"):
+                idx.add(pid, fingerprint(text))
+            self._dup = idx
+        return self._dup
+
+    def _link_duplicates(self, c, new: list[tuple[str, str]]) -> None:
+        with self._dup_lock:
+            idx = self._dup_index(c)
+            for pid, text in new:
+                fp = idx.fp.get(pid) or fingerprint(text)
+                m = idx.best_match(pid, fp)
+                if m:
+                    root = (c.execute("SELECT dup_of FROM posts WHERE id=?", (m[0],)).fetchone() or [None])[0] or m[0]
+                    if root != pid:
+                        c.execute("UPDATE posts SET dup_of=? WHERE id=?", (root, pid))
+                idx.add(pid, fp)
+
+    def recompute_duplicates(self) -> int:
+        """Разметить копии заново по всем постам (в порядке публикации: первый пост рекламы — оригинал)."""
+        with self._dup_lock, self._conn() as c:
+            c.execute("UPDATE posts SET dup_of=NULL")
+            idx, root, n = DupIndex(), {}, 0
+            for pid, text in c.execute("SELECT id, text FROM posts ORDER BY COALESCE(date, collected_at), collected_at")\
+                    .fetchall():
+                fp = fingerprint(text)
+                m = idx.best_match(pid, fp)
+                if m:
+                    root[pid] = root.get(m[0], m[0])
+                    c.execute("UPDATE posts SET dup_of=? WHERE id=?", (root[pid], pid))
+                    n += 1
+                idx.add(pid, fp)
+            self._dup = idx
+        return n
+
+    def copies(self, post_ids: list[str]) -> dict[str, dict]:
+        """Для каждого поста: сколько копий этой рекламы собрано, в скольких каналах, и разобранный кейс среди
+        копий (лучший: подтверждённый > отклонённый > экспертиза > новый). Плюс кейс с тем же контактом."""
+        if not post_ids:
+            return {}
+        q = ",".join("?" * len(post_ids))
+        order = {"confirmed": 0, "rejected": 1, "expert": 2, "new": 3}
+        with self._conn() as c:
+            roots = {r[0]: r[1] or r[0] for r in c.execute(f"SELECT id, dup_of FROM posts WHERE id IN ({q})", post_ids)}
+            rq = ",".join("?" * len(set(roots.values())))
+            group_rows = c.execute(
+                f"SELECT COALESCE(p.dup_of, p.id) AS g, p.id, p.channel, c.id AS case_id, c.state, c.ai_status"
+                f" FROM posts p LEFT JOIN cases c ON c.post_id=p.id WHERE p.id IN ({rq}) OR p.dup_of IN ({rq})",
+                [*set(roots.values()), *set(roots.values())]).fetchall()
+            # контакт из кейса в ДРУГОМ канале: свой телефон админа или сайт канала стоит в каждом его посте и ничего
+            # не говорит, а один контакт в рекламе разных каналов — скорее всего, один рекламодатель
+            contact_rows = c.execute(
+                f"SELECT e.post_id, c.id AS case_id, c.state, c.ai_status, e.kind, e.value FROM entities e"
+                f" JOIN posts p1 ON p1.id=e.post_id"
+                f" JOIN entities e2 ON e2.kind=e.kind AND e2.value=e.value AND e2.post_id<>e.post_id"
+                f" JOIN posts p2 ON p2.id=e2.post_id JOIN cases c ON c.post_id=e2.post_id"
+                f" WHERE e.post_id IN ({q}) AND COALESCE(p2.channel,'')<>COALESCE(p1.channel,'') ORDER BY c.id DESC",
+                post_ids).fetchall()
+        groups: dict[str, list] = {}
+        for r in group_rows:
+            groups.setdefault(r["g"], []).append(r)
+        contact: dict[str, dict] = {}
+        for r in contact_rows:
+            contact.setdefault(r["post_id"], {"id": r["case_id"], "state": r["state"], "ai_status": r["ai_status"],
+                                              "kind": r["kind"], "value": r["value"]})
+        out = {}
+        for pid in post_ids:
+            others = [r for r in groups.get(roots.get(pid, pid), []) if r["id"] != pid]
+            cases = sorted((r for r in others if r["case_id"]), key=lambda r: (order.get(r["state"], 9), -r["case_id"]))
+            dup_case = {"id": cases[0]["case_id"], "state": cases[0]["state"], "ai_status": cases[0]["ai_status"]} \
+                if cases else None
+            out[pid] = {"copies": len(others), "copy_channels": len({r["channel"] for r in others if r["channel"]}),
+                        "dup_case": dup_case, "contact_case": None if dup_case else contact.get(pid)}
+        return out
 
     def get_post(self, post_id: str) -> dict | None:
         with self._conn() as c:
@@ -540,6 +630,11 @@ class Store(AccountsMixin):
             d["categories"] = json.loads(d["categories"]) if d.get("categories") else []
             d["media_kind"] = media_kind(d.pop("photo_path")) or ("video" if d.get("media_url") else None)
             items.append(d)
+        cp = self.copies([d["post_id"] for d in items])
+        for d in items:
+            d.update(cp.get(d["post_id"], {}))
+            if d.get("case_id") and d.get("dup_case") and d["dup_case"]["id"] == d["case_id"]:
+                d["dup_case"] = None
         return {"total": total, "items": items}
 
     def feed_counts(self) -> dict:
@@ -555,6 +650,34 @@ class Store(AccountsMixin):
                 "rejected": one("SELECT COUNT(*) FROM cases WHERE state='rejected'"),
                 "all": one("SELECT COUNT(*) FROM posts"),
             }
+
+    def post_view(self, post_id: str) -> dict | None:
+        """Пост из ленты без AI: текст, медиа, бесплатная предварительная оценка, копии и контакты."""
+        post = self.get_post(post_id)
+        if post is None:
+            return None
+        root = post.get("dup_of") or post["id"]
+        with self._conn() as c:
+            pa = c.execute("SELECT result_json FROM analyses WHERE post_id=? AND stage IN ('prelim','triage')"
+                           " ORDER BY id DESC LIMIT 1", (post_id,)).fetchone()
+            case = c.execute("SELECT id, state, ai_status FROM cases WHERE post_id=?", (post_id,)).fetchone()
+            group = [dict(x) for x in c.execute(
+                "SELECT p.id AS post_id, p.channel, p.url, p.date, c.id AS case_id, c.state FROM posts p"
+                " LEFT JOIN cases c ON c.post_id=p.id WHERE (p.id=? OR p.dup_of=? OR p.text_hash=?) AND p.id<>?"
+                " ORDER BY COALESCE(p.date, p.collected_at) LIMIT 50",
+                (root, root, post["text_hash"], post_id)).fetchall()]
+            ents = [dict(x) for x in c.execute(  # где ещё встречается контакт — только в других каналах
+                "SELECT e.kind, e.value, e.raw, (SELECT COUNT(DISTINCT e2.post_id) FROM entities e2 JOIN posts p2"
+                " ON p2.id=e2.post_id WHERE e2.kind=e.kind AND e2.value=e.value AND e2.post_id<>e.post_id"
+                " AND COALESCE(p2.channel,'')<>COALESCE(?,'')) AS elsewhere FROM entities e WHERE e.post_id=?",
+                (post.get("channel"), post_id)).fetchall()]
+        post["media_kind"] = media_kind(post.get("photo_path"))
+        post["has_video"] = bool(post.get("video_path") or post.get("media_url")) and post["media_kind"] != "video"
+        post["links"] = json.loads(post["links"]) if post.get("links") else []
+        for k in ("photo_path", "video_path", "text_hash"):
+            post.pop(k, None)
+        return {"post": post, "prelim": json.loads(pa[0]) if pa else None, "case": dict(case) if case else None,
+                "copy_posts": group, "entities": ents, **self.copies([post_id])[post_id]}
 
     def case_for_post(self, post_id: str) -> int | None:
         with self._conn() as c:
@@ -619,10 +742,12 @@ class Store(AccountsMixin):
                     " FROM entities e JOIN posts p ON p.id=e.post_id LEFT JOIN cases c ON c.post_id=p.id"
                     " WHERE e.kind=? AND e.value=? AND e.post_id<>? ORDER BY p.date DESC LIMIT 50",
                     (e["kind"], e["value"], case["post_id"])).fetchall()]
-            same_text = [dict(x) for x in c.execute(
+            root = post.get("dup_of") or post["id"]
+            same_text = [dict(x) for x in c.execute(  # копии этой рекламы: тот же текст или почти тот же
                 "SELECT p.id AS post_id, p.channel, p.url, p.date, c.id AS case_id FROM posts p"
-                " LEFT JOIN cases c ON c.post_id=p.id WHERE p.text_hash=? AND p.id<>? LIMIT 50",
-                (post["text_hash"], post["id"])).fetchall()]
+                " LEFT JOIN cases c ON c.post_id=p.id WHERE (p.text_hash=? OR p.id=? OR p.dup_of=?) AND p.id<>?"
+                " ORDER BY COALESCE(p.date, p.collected_at) LIMIT 50",
+                (post["text_hash"], root, root, post["id"])).fetchall()]
             warnings = [dict(x) for x in c.execute("SELECT * FROM warnings WHERE case_id=? ORDER BY id DESC",
                                                     (case_id,)).fetchall()]
             audit = [dict(x) | {"details": json.loads(x["details"]) if x["details"] else None} for x in c.execute(

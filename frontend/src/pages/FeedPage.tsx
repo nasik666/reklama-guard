@@ -22,12 +22,35 @@ function SourceBadge({ item }: { item: FeedItem }) {
   );
 }
 
+/** Пометки повтора: копия уже разобранной рекламы, тот же контакт, сколько копий собрано. */
+function DupBadges({ item, links }: { item: FeedItem; links: boolean }) {
+  const s = useStrings();
+  const badge = (to: string, cls: string, text: string) =>
+    links ? (
+      <Link to={to} className={`${cls} hover:underline`}>{text}</Link>
+    ) : (
+      <span className={cls}>{text}</span>
+    );
+  return (
+    <>
+      {item.dup_case &&
+        badge(`/cases/${item.dup_case.id}`, "rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-800 ring-1 ring-brand-100",
+          `⧉ ${s.feed.dupOf(item.dup_case.id)} · ${s.state[item.dup_case.state]}`)}
+      {item.contact_case &&
+        badge(`/cases/${item.contact_case.id}`, "rounded-md bg-slate-100 px-2 py-0.5 text-xs text-ink",
+          `🔗 ${s.feed.contactOf(item.contact_case.id)}`)}
+      {item.copies > 0 && <span className="text-xs text-ink-2">{s.feed.copies(item.copies, item.copy_channels)}</span>}
+    </>
+  );
+}
+
 function Row({ item, onOpen, opening }: { item: FeedItem; onOpen: (id: string) => void; opening: boolean }) {
   const s = useStrings();
   const checked = item.case_id !== null;
   const status = checked ? item.ai_status : item.prelim_status;
   const risk = checked ? item.risk_score : item.prelim_risk;
   const cats = checked ? item.categories : item.prelim_categories;
+  const postUrl = `/posts/${encodeURIComponent(item.post_id)}`;
   const body = (
     <>
       <div className="min-w-0 flex-1 space-y-1.5">
@@ -40,7 +63,16 @@ function Row({ item, onOpen, opening }: { item: FeedItem; onOpen: (id: string) =
           {cats.length > 0 && <CategoryChips ids={cats} />}
           {!checked && cats.length > 0 && <span className="text-xs text-ink-2">({s.feed.prelim})</span>}
         </div>
-        <p className="line-clamp-2 text-sm">{item.snippet}</p>
+        {(item.dup_case || item.contact_case || item.copies > 0) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <DupBadges item={item} links={!checked} />
+          </div>
+        )}
+        {checked ? (
+          <p className="line-clamp-2 text-sm">{item.snippet}</p>
+        ) : (
+          <Link to={postUrl} className="line-clamp-2 block text-sm hover:underline">{item.snippet}</Link>
+        )}
         <p className="text-xs text-ink-2">
           {fmtDate(item.date ?? item.collected_at)}
           {item.views ? ` · ${s.common.views(item.views)}` : ""}
@@ -64,10 +96,15 @@ function Row({ item, onOpen, opening }: { item: FeedItem; onOpen: (id: string) =
           </div>
         )}
         {!checked && (
-          <button type="button" disabled={opening} onClick={() => onOpen(item.post_id)}
-            className="rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50">
-            {opening ? s.feed.checking : s.feed.checkAi}
-          </button>
+          <div className="flex flex-col items-end gap-1.5">
+            <Link to={postUrl} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
+              {s.feed.view}
+            </Link>
+            <button type="button" disabled={opening} onClick={() => onOpen(item.post_id)}
+              className="rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50">
+              {opening ? s.feed.checking : s.feed.checkAi}
+            </button>
+          </div>
         )}
       </div>
     </>

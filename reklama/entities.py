@@ -40,6 +40,15 @@ class Entity:
     raw: str    # как написано в тексте
 
 
+def _own_family(name: str, own: str) -> bool:
+    """Ссылка канала на самого себя или на свои же ресурсы: qalampir -> qalampir_english, spotuz -> spot.uz,
+    kunuzofficial -> kun.uz. Такие ссылки — подпись канала, а не контакт рекламодателя."""
+    a, o = _norm(name), _norm(own)
+    if not a or not o:
+        return False
+    return a == o or (min(len(a), len(o)) >= 5 and (a.startswith(o) or o.startswith(a)))
+
+
 def extract_entities(text: str, own_channel: str | None = None) -> list[Entity]:
     """Контакты из текста без дублей. own_channel — сам канал-источник (ссылки на себя не считаем связью)."""
     text = text or ""
@@ -58,23 +67,24 @@ def extract_entities(text: str, own_channel: str | None = None) -> list[Entity]:
     for m in _TG_LINK_RE.finditer(text):
         tg_spans.append(m.span())
         name = m.group(1).lower()
-        if name != own and name not in ("joinchat", "share", "addstickers", "proxy"):
+        if not _own_family(name, own) and name not in ("joinchat", "share", "addstickers", "proxy"):
             add("telegram", name, m.group(0))
     for m in _USERNAME_RE.finditer(text):
         name = m.group(1).lower()
-        if name != own:
+        if not _own_family(name, own):
             add("telegram", name, m.group(0))
     ig_spans = []
     for m in _IG_RE.finditer(text):
         ig_spans.append(m.span())
         name = m.group(1).rstrip(".").lower()
-        if name not in ("p", "reel", "stories", "explore") and not (own and _norm(name) == _norm(own)):
+        if name not in ("p", "reel", "stories", "explore") and not _own_family(name, own):
             add("instagram", name, m.group(0))
     for m in _URL_RE.finditer(text):
         if any(s <= m.start() < e for s, e in tg_spans + ig_spans):
             continue
         dom = m.group(1).lower()
-        own_site = bool(own) and re.sub(r"[^a-z0-9]", "", dom.split(".")[0]) == re.sub(r"[^a-z0-9]", "", own)
+        d = dom.removeprefix("www.")
+        own_site = any(_own_family(x, own) for x in (d, d.split(".")[0], d.rsplit(".", 1)[0]))
         is_map = dom.startswith("maps.") or ".maps." in dom
         if dom not in _SKIP_DOMAINS and not dom.endswith(".gov.uz") and not own_site and not is_map:
             add("domain", dom, m.group(0))

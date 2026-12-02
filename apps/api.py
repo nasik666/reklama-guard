@@ -259,6 +259,38 @@ def feed(tab: Literal["found", "checked", "complaints", "expert", "confirmed", "
     return _store().feed(tab, source_id, q, only_ads, limit, offset) | {"counts": _store().feed_counts()}
 
 
+@app.get("/posts/{post_id}")
+def view_post(post_id: str, user: dict = Depends(current_user)):
+    """Посмотреть пост из ленты без AI-разбора: текст, фото/видео, предварительная оценка, копии рекламы."""
+    v = _store().post_view(post_id)
+    if v is None:
+        raise HTTPException(404, "post not found")
+    return v
+
+
+@app.get("/posts/{post_id}/media")
+def post_media(post_id: str, kind: Literal["main", "video"] = "main", user: dict = Depends(current_user)):
+    """Фото поста или его видео. Видео Telegram скачивается при первом просмотре (AI при этом не вызывается)."""
+    post = _store().get_post(post_id)
+    if post is None:
+        raise HTTPException(404, "post not found")
+    path = post.get("photo_path") if kind == "main" else post.get("video_path")
+    if kind == "video" and not path and post.get("media_url"):
+        path = state["crawler"].fetch_video(post)
+        if path:
+            _store().set_post_video(post_id, path)
+    return _media_file(path)
+
+
+def _media_file(path: str | None) -> FileResponse:
+    if not path:
+        raise HTTPException(404, "no media")
+    p = Path(path).resolve()
+    if not any(p.is_relative_to(d.resolve()) for d in MEDIA_DIRS) or not p.is_file():
+        raise HTTPException(404, "no media")
+    return FileResponse(p)
+
+
 @app.post("/feed/{post_id}/open")
 def open_post(post_id: str, user: dict = Depends(current_user)):
     """Инспектор открыл пост: AI-юрист проверяет его сейчас (один раз), возвращается id кейса."""
@@ -299,13 +331,7 @@ def get_case(case_id: int, user: dict = Depends(user_or_service)):
 @app.get("/cases/{case_id}/media")
 def case_media(case_id: int, kind: Literal["main", "video"] = "main", user: dict = Depends(current_user)):
     card = _store().get_case(case_id)
-    path = (card or {}).get("post", {}).get("photo_path" if kind == "main" else "video_path")
-    if not path:
-        raise HTTPException(404, "no media")
-    p = Path(path).resolve()
-    if not any(p.is_relative_to(d.resolve()) for d in MEDIA_DIRS) or not p.is_file():
-        raise HTTPException(404, "no media")
-    return FileResponse(p)
+    return _media_file((card or {}).get("post", {}).get("photo_path" if kind == "main" else "video_path"))
 
 
 class DecisionIn(BaseModel):

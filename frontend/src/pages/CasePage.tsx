@@ -8,34 +8,12 @@ import {
   ErrorBox,
   HighlightedText,
   Loading,
+  MediaView,
   StateBadge,
   StatusBadge,
   ViolationList,
 } from "../components/ui";
 import { fmtDate, fmtDateTime, useCategoryName, useIsChief, useSession, useStrings } from "../session";
-
-function MediaView({ src, kind, sensitive }: { src: string; kind: "image" | "video"; sensitive: boolean }) {
-  const s = useStrings();
-  const [shown, setShown] = useState(!sensitive);
-  const media =
-    kind === "video" ? (
-      <video src={src} controls={shown} preload="metadata" className="max-h-[480px] w-full rounded-lg bg-black" />
-    ) : (
-      <img src={src} alt={s.card.media.image} className="max-h-[520px] rounded-lg border border-line object-contain" />
-    );
-  if (shown) return media;
-  return (
-    <div className="relative overflow-hidden rounded-lg">
-      <div className="pointer-events-none blur-2xl" aria-hidden>{media}</div>
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/70 p-4 text-center">
-        <p className="max-w-sm text-sm font-medium">▲ {s.card.sensitive}</p>
-        <button type="button" onClick={() => setShown(true)} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
-          {s.card.show}
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function DeleteCase({ id }: { id: number }) {
   const s = useStrings();
@@ -311,7 +289,7 @@ export function CasePage() {
                   src={m.src}
                   kind={m.kind}
                   // скрываем и то, что AI-юрист не смотрел (LLM выключен или отказался анализировать контент)
-                  sensitive={!!analysis?.sensitive_content || !analysis?.layers_used.includes("llm")}
+                  hidden={!!analysis?.sensitive_content || !analysis?.layers_used.includes("llm")}
                 />
               </Card>
             ))}
