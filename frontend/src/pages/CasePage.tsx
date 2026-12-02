@@ -303,7 +303,13 @@ export function CasePage() {
                 </a>
               }
             >
-              <MediaView key={c.id} id={c.id} kind={post.media_kind} sensitive={!!analysis?.sensitive_content} />
+              <MediaView
+                key={c.id}
+                id={c.id}
+                kind={post.media_kind}
+                // скрываем и то, что AI-юрист не смотрел (LLM выключен или отказался анализировать контент)
+                sensitive={!!analysis?.sensitive_content || !analysis?.layers_used.includes("llm")}
+              />
             </Card>
           )}
 
