@@ -219,6 +219,21 @@ def decide(case_id: int, d: DecisionIn):
         raise HTTPException(400, str(e))
 
 
+class DeleteIn(BaseModel):
+    inspector: str = Field(min_length=1, max_length=100)
+    reason: Literal["spam", "inappropriate", "duplicate", "test", "other"] = "other"
+
+
+@app.delete("/cases/{case_id}")
+def delete_case(case_id: int, d: DeleteIn):
+    """Удалить кейс (спам, троллинг, недопустимый контент). В журнале остаётся запись без содержимого."""
+    try:
+        _store().delete_case(case_id, d.inspector, d.reason)
+    except KeyError:
+        raise HTTPException(404, "case not found")
+    return {"deleted": case_id}
+
+
 class WarningIn(BaseModel):
     lang: Literal["uz", "ru"] = "uz"
     inspector: str = Field(min_length=1, max_length=100)

@@ -344,6 +344,24 @@ class Store:
                       previous_state=row["state"])
         return self.get_case(case_id)["case"]
 
+    def delete_case(self, case_id: int, actor: str, reason: str) -> None:
+        """Удалить кейс вместе с постом, анализами, контактами, черновиками и файлом (спам, троллинг, недопустимый
+        контент). Журнал аудита не трогается и получает запись об удалении — без содержимого поста."""
+        with self._conn() as c:
+            row = c.execute("SELECT post_id FROM cases WHERE id=?", (case_id,)).fetchone()
+            if row is None:
+                raise KeyError(case_id)
+            post_id = row["post_id"]
+            photo = (c.execute("SELECT photo_path FROM posts WHERE id=?", (post_id,)).fetchone() or [None])[0]
+            c.execute("DELETE FROM warnings WHERE case_id=?", (case_id,))
+            c.execute("DELETE FROM cases WHERE id=?", (case_id,))
+            c.execute("DELETE FROM analyses WHERE post_id=?", (post_id,))
+            c.execute("DELETE FROM entities WHERE post_id=?", (post_id,))
+            c.execute("DELETE FROM posts WHERE id=?", (post_id,))
+            self._log(c, actor, "case_deleted", case_id, reason=reason, post_id=post_id, had_media=bool(photo))
+        if photo:
+            Path(photo).unlink(missing_ok=True)
+
     def add_warning(self, case_id: int, lang: str, text: str, model: str | None, actor: str | None) -> int:
         with self._conn() as c:
             cur = c.execute("INSERT INTO warnings(case_id, lang, text, model, created_by, created_at)"

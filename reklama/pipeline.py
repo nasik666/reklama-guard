@@ -142,6 +142,7 @@ class Analyzer:
         summary = None
         is_ad = None
         own_page = None
+        sensitive = None
         llm_model = None
         if llm_on and (nt.original or image or frames):
             hints = sorted({f"{h.category}: «{h.quote}» ({h.note})" if h.quote else f"{h.category}: {h.note}" for h in hits})
@@ -152,6 +153,7 @@ class Analyzer:
                 summary = res.summary
                 is_ad = res.is_ad
                 own_page = getattr(res, "own_seller_page", None)
+                sensitive = getattr(res, "sensitive", None)
                 llm_model = getattr(res, "model", "") or None
                 for v in res.violations:
                     if _find(v.quote, nt.original) is None and _find(v.quote, nt.text) is None and not image and not frames:
@@ -236,5 +238,6 @@ class Analyzer:
             text=nt.original, normalized_text=nt.text, lang=nt.lang, status=status,
             risk_score=round(risk, 3), violations=violations, summary=summary, layers_used=layers_used,
             errors=errors, latency_ms=int((time.time() - t0) * 1000), is_ad=is_ad, own_seller_page=own_page,
+            sensitive_content=sensitive,
             llm_model=llm_model,
         )

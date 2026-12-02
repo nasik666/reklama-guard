@@ -272,3 +272,33 @@ def test_case_media_served_and_path_restricted(client, tmp_path):
     with sqlite3.connect(db) as c:
         c.execute("UPDATE posts SET photo_path='/etc/hosts' WHERE id=(SELECT post_id FROM cases WHERE id=?)", (cid,))
     assert client.get(f"/cases/{cid}/media").status_code == 404
+
+
+def test_delete_case_removes_post_media_and_logs(store, tmp_path):
+    an = Analyzer(ml_path=None, use_llm=False)
+    r = Monitor(store, an, an).complaint("Казино Вулкан, бонус 200%")
+    cid, pid = r["case_id"], r["post_id"]
+    media = tmp_path / "x.jpg"
+    media.write_bytes(b"\xff\xd8test")
+    with sqlite3.connect(store.path) as c:
+        c.execute("UPDATE posts SET photo_path=? WHERE id=?", (str(media), pid))
+    store.delete_case(cid, "inspector_1", "inappropriate")
+    assert store.get_case(cid) is None and store.get_post(pid) is None and not media.exists()
+    with sqlite3.connect(store.path) as c:
+        actions = [a for (a,) in c.execute("SELECT action FROM audit_log WHERE case_id=?", (cid,))]
+    assert actions[-1] == "case_deleted"
+    with pytest.raises(KeyError):
+        store.delete_case(cid, "x", "other")
+
+
+def test_api_delete_case(client):
+    cid = client.post("/complaints", json={"text": "test"}).json()["case_id"]
+    assert client.request("DELETE", f"/cases/{cid}", json={"inspector": "i1", "reason": "test"}).json() == {"deleted": cid}
+    assert client.get(f"/cases/{cid}").status_code == 404
+
+
+def test_sensitive_flag_passes_through():
+    an = Analyzer(ml_path=None, use_llm=False)
+    an.llm = MagicMock()
+    an.llm.analyze.return_value = LLMResult(violations=[], is_ad=False, sensitive=True, model="m")
+    assert an.analyze("скриншот").sensitive_content is True

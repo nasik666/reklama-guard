@@ -36,6 +36,9 @@ OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
         "is_advertisement": {"type": "boolean", "description": "Является ли материал рекламой (в том числе скрытой)"},
+        "sensitive_content": {"type": "boolean",
+                              "description": "В изображении, кадрах или тексте есть нагота, сексуальный контент, насилие, "
+                                             "кровь или иные шокирующие сцены (материал скрывается в интерфейсе)"},
         "own_seller_page": {"type": "boolean",
                             "description": "Материал размещён на собственном канале/странице/сайте продавца или "
                                            "производителя и информирует об ассортименте (ст. 2 п. 9)"},
@@ -56,7 +59,7 @@ OUTPUT_SCHEMA = {
         },
         "summary": {"type": "string"},
     },
-    "required": ["is_advertisement", "own_seller_page", "violations", "summary"],
+    "required": ["is_advertisement", "sensitive_content", "own_seller_page", "violations", "summary"],
     "additionalProperties": False,
 }
 
@@ -95,7 +98,11 @@ def _system_instructions() -> str:
 производителя и информирует об ассортименте, свойствах или правилах пользования его товарами (ст. 2 п. 9). \
 Сверяй название канала из «Источника» с брендом и контактами в тексте. Размещение в чужом канале, у блогера, в \
 новостном канале или с пометкой «реклама» — false. Если own_seller_page=true, всё равно перечисли признаки \
-нарушений: решение о применимости закона примет инспектор."""
+нарушений: решение о применимости закона примет инспектор.
+10. sensitive_content: true, если в материале есть нагота, сексуальные сцены или намёки, насилие, кровь или иные \
+шокирующие изображения — независимо от того, реклама это или нет (флаг нужен, чтобы скрыть материал от случайного \
+просмотра). Если такое содержание есть в рекламе — это нарушение категории unethical: ст. 16 запрещает использовать \
+в рекламе информацию порнографического характера, ст. 5 относит к неэтичной рекламе образы, нарушающие нормы морали."""
 
 
 @dataclass
@@ -114,6 +121,7 @@ class LLMResult:
     usage: dict = field(default_factory=dict)
     is_ad: bool | None = None
     own_seller_page: bool | None = None
+    sensitive: bool | None = None
     model: str = ""
 
 
@@ -197,6 +205,7 @@ class LLMAnalyzer:
         }
         return LLMResult(violations=viols, summary=data.get("summary", ""), usage=usage,
                          is_ad=data.get("is_advertisement"), own_seller_page=data.get("own_seller_page"),
+                         sensitive=data.get("sensitive_content"),
                          model=self.model)
 
     def transcribe_image(self, image: bytes, media_type: str = "image/jpeg") -> str:

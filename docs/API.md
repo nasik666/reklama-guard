@@ -31,6 +31,7 @@ FastAPI, `uvicorn apps.api:app --port 8000`, интерактивная доку
 | GET | `/cases/{id}/media` | приложенная картинка или видео кейса (только из папок доказательств `data/complaints`, `data/tg_photos`) |
 | GET | `/cases/{id}` | карточка: пост, полный анализ, версия модели и закона, контакты и где они ещё встречаются, та же реклама в других каналах, черновики, журнал |
 | POST | `/cases/{id}/decision` | `{"action": "confirm"/"reject"/"expert"/"reopen", "inspector", "note"?, "categories"?}` |
+| DELETE | `/cases/{id}` | `{"inspector", "reason": spam/inappropriate/duplicate/test/other}` — удалить кейс с постом и файлом; в журнале остаётся запись без содержимого |
 | POST | `/cases/{id}/warning` | `{"lang": "uz"/"ru", "inspector"}` → черновик предупреждения (только для подтверждённых) |
 
 Приоритет кейса = уверенность × штраф по ст. 47 (100/70/50/30 БРВ) + 3·log10(1+просмотры) + 10 × жалобы.

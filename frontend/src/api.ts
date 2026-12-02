@@ -37,6 +37,7 @@ export interface AnalysisResult {
   latency_ms: number;
   is_ad: boolean | null;
   own_seller_page: boolean | null;
+  sensitive_content?: boolean | null;
   llm_model: string | null;
 }
 
@@ -224,6 +225,8 @@ export const api = {
   mediaUrl: (id: number) => `/api/cases/${id}/media`,
   decide: (id: number, body: { action: string; inspector: string; note?: string; categories?: string[] }) =>
     request<CaseRow>(`/cases/${id}/decision`, { method: "POST", body: JSON.stringify(body) }),
+  deleteCase: (id: number, body: { inspector: string; reason: string }) =>
+    request<{ deleted: number }>(`/cases/${id}`, { method: "DELETE", body: JSON.stringify(body) }),
   warning: (id: number, body: { lang: "uz" | "ru"; inspector: string }) =>
     request<{ id: number; lang: string; text: string; model: string }>(`/cases/${id}/warning`, {
       method: "POST",

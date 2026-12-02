@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { api, type CaseCard } from "../api";
 import {
   Card,
@@ -13,6 +13,63 @@ import {
   ViolationList,
 } from "../components/ui";
 import { fmtDate, fmtDateTime, useCategoryName, useSession, useStrings } from "../session";
+
+function MediaView({ id, kind, sensitive }: { id: number; kind: "image" | "video"; sensitive: boolean }) {
+  const s = useStrings();
+  const [shown, setShown] = useState(!sensitive);
+  const media =
+    kind === "video" ? (
+      <video src={api.mediaUrl(id)} controls={shown} preload="metadata" className="max-h-[480px] w-full rounded-lg bg-black" />
+    ) : (
+      <img src={api.mediaUrl(id)} alt={s.card.media.image} className="max-h-[520px] rounded-lg border border-line object-contain" />
+    );
+  if (shown) return media;
+  return (
+    <div className="relative overflow-hidden rounded-lg">
+      <div className="pointer-events-none blur-2xl" aria-hidden>{media}</div>
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/70 p-4 text-center">
+        <p className="max-w-sm text-sm font-medium">▲ {s.card.sensitive}</p>
+        <button type="button" onClick={() => setShown(true)} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
+          {s.card.show}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DeleteCase({ id }: { id: number }) {
+  const s = useStrings();
+  const { inspector } = useSession();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [reason, setReason] = useState("spam");
+  const del = useMutation({
+    mutationFn: () => api.deleteCase(id, { inspector: inspector.trim(), reason }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["cases"] });
+      void qc.invalidateQueries({ queryKey: ["stats"] });
+      navigate("/");
+    },
+  });
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+      <select value={reason} onChange={(e) => setReason(e.target.value)} className="rounded-lg border border-line bg-white px-2 py-1.5 text-sm">
+        {Object.entries(s.card.deleteReason).map(([k, v]) => (
+          <option key={k} value={k}>{v}</option>
+        ))}
+      </select>
+      <button
+        type="button"
+        disabled={!inspector.trim() || del.isPending}
+        onClick={() => window.confirm(s.card.deleteConfirm) && del.mutate()}
+        className="rounded-lg px-3 py-1.5 text-sm text-crit hover:bg-crit-bg disabled:opacity-50"
+      >
+        {s.card.delete}
+      </button>
+      {del.error && <ErrorBox error={del.error} />}
+    </div>
+  );
+}
 
 function DecisionPanel({ card }: { card: CaseCard }) {
   const s = useStrings();
@@ -120,6 +177,7 @@ function DecisionPanel({ card }: { card: CaseCard }) {
         )}
       </div>
       {decide.error && <div className="mt-3"><ErrorBox error={decide.error} /></div>}
+      <DeleteCase id={c.id} />
     </Card>
   );
 }
@@ -245,11 +303,7 @@ export function CasePage() {
                 </a>
               }
             >
-              {post.media_kind === "video" ? (
-                <video src={api.mediaUrl(c.id)} controls preload="metadata" className="max-h-[480px] w-full rounded-lg bg-black" />
-              ) : (
-                <img src={api.mediaUrl(c.id)} alt={s.card.media.image} className="max-h-[520px] rounded-lg border border-line object-contain" />
-              )}
+              <MediaView key={c.id} id={c.id} kind={post.media_kind} sensitive={!!analysis?.sensitive_content} />
             </Card>
           )}
 

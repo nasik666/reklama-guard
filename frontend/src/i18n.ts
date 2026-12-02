@@ -79,6 +79,11 @@ const ru = {
     media: { image: "Приложенное изображение", video: "Приложенное видео" },
     mediaText: "Текст ниже распознан с изображения или видео (вместе с подписью)",
     openFile: "Открыть файл",
+    sensitive: "Чувствительный контент: нагота, насилие или шокирующие сцены. Скрыто по умолчанию.",
+    show: "Показать",
+    delete: "Удалить кейс",
+    deleteConfirm: "Удалить кейс без возможности восстановления? В журнале останется только запись об удалении.",
+    deleteReason: { spam: "Спам или троллинг", inappropriate: "Недопустимый контент", duplicate: "Дубль", test: "Тест", other: "Другое" },
   },
   dash: {
     hero: "Кейсов найдено",
@@ -212,6 +217,11 @@ const uz: Strings = {
     media: { image: "Biriktirilgan rasm", video: "Biriktirilgan video" },
     mediaText: "Quyidagi matn rasm yoki videodan aniqlangan (izoh bilan birga)",
     openFile: "Faylni ochish",
+    sensitive: "Nozik kontent: yalang'ochlik, zo'ravonlik yoki dahshatli sahnalar. Sukut bo'yicha yashirilgan.",
+    show: "Ko'rsatish",
+    delete: "Ishni o'chirish",
+    deleteConfirm: "Ishni qaytarib bo'lmaydigan tarzda o'chirasizmi? Jurnalda faqat o'chirilgani haqida yozuv qoladi.",
+    deleteReason: { spam: "Spam yoki trolling", inappropriate: "Nomaqbul kontent", duplicate: "Takror", test: "Test", other: "Boshqa" },
   },
   dash: {
     hero: "Topilgan ishlar",
