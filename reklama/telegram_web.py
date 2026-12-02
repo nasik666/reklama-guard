@@ -39,7 +39,8 @@ class _Parser(HTMLParser):
         if tag == "meta" and a.get("property") == "og:title":
             self.title = unescape(a.get("content") or "")
         if tag == "div" and "tgme_widget_message " in cls + " " and a.get("data-post"):
-            self._cur = {"post": a["data-post"], "text": "", "date": None, "photo": None, "video": None, "views": None}
+            self._cur = {"post": a["data-post"], "text": "", "date": None, "photo": None, "video": None, "views": None,
+                         "links": []}
             self.posts.append(self._cur)
         if self._cur is None:
             return
@@ -49,6 +50,8 @@ class _Parser(HTMLParser):
             self._in_text += 1
         elif self._in_text and tag == "br":
             self._cur["text"] += "\n"
+        elif self._in_text and tag == "a" and a.get("href", "").startswith("http"):
+            self._cur["links"].append(a["href"])  # ссылка под словом («Подробнее», «Регистрация») — часто это рекламодатель
         elif tag == "time" and a.get("datetime"):
             self._cur["date"] = a["datetime"]
         elif tag == "a" and "tgme_widget_message_photo_wrap" in cls and not self._cur["photo"]:

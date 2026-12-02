@@ -21,7 +21,16 @@ _IG_RE = re.compile(r"(?:https?://)?(?:www\.)?instagram\.com/([A-Za-z0-9_.]{2,30
 _URL_RE = re.compile(
     r"(?<![@\w.-])(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+(?:uz|com|ru|net|org|io|me|bet|site|online|shop|store|app|pro|club|top|xyz))"
     r"(?:/[^\s)\]»\"']*)?", re.I)
-_SKIP_DOMAINS = {"t.me", "telegram.me", "instagram.com", "lex.uz", "gov.uz", "my.gov.uz"}
+_SKIP_DOMAINS = {"t.me", "telegram.me", "instagram.com", "lex.uz", "gov.uz", "my.gov.uz",
+                 # платформы — не рекламодатели (их ссылки есть в подвале почти каждого поста)
+                 "youtube.com", "youtu.be", "facebook.com", "fb.com", "x.com", "twitter.com", "tiktok.com",
+                 "vk.com", "ok.ru", "play.google.com", "apps.apple.com", "google.com", "goo.gl", "bit.ly",
+                 # карты: ссылкой указывают адрес, а не рекламодателя
+                 "yandex.uz", "yandex.ru", "yandex.com", "maps.google.com", "maps.app.goo.gl", "2gis.uz", "2gis.ru"}
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
 
 
 @dataclass(frozen=True)
@@ -59,13 +68,14 @@ def extract_entities(text: str, own_channel: str | None = None) -> list[Entity]:
     for m in _IG_RE.finditer(text):
         ig_spans.append(m.span())
         name = m.group(1).rstrip(".").lower()
-        if name not in ("p", "reel", "stories", "explore"):
+        if name not in ("p", "reel", "stories", "explore") and not (own and _norm(name) == _norm(own)):
             add("instagram", name, m.group(0))
     for m in _URL_RE.finditer(text):
         if any(s <= m.start() < e for s, e in tg_spans + ig_spans):
             continue
         dom = m.group(1).lower()
         own_site = bool(own) and re.sub(r"[^a-z0-9]", "", dom.split(".")[0]) == re.sub(r"[^a-z0-9]", "", own)
-        if dom not in _SKIP_DOMAINS and not dom.endswith(".gov.uz") and not own_site:
+        is_map = dom.startswith("maps.") or ".maps." in dom
+        if dom not in _SKIP_DOMAINS and not dom.endswith(".gov.uz") and not own_site and not is_map:
             add("domain", dom, m.group(0))
     return list(out.values())

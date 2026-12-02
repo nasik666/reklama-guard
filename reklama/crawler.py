@@ -131,7 +131,8 @@ class Crawler:
                 photo = self._download_photo(p["photo"], f"{ch}_{p['id']}") if p["photo"] else None
                 rows.append({"id": pid, "text": p["text"] or "[медиа без подписи]", "source": "telegram", "channel": ch,
                              "url": f"https://t.me/{p['post']}", "date": p["date"], "views": p["views"],
-                             "photo": photo, "media_url": p["video"], "has_photo": bool(p["photo"] or p["video"])})
+                             "photo": photo, "media_url": p["video"], "has_photo": bool(p["photo"] or p["video"]),
+                             "links": p["links"]})
             before = min(p["id"] for p in posts)
         return self._ingest(src, rows)
 

@@ -206,3 +206,17 @@ def test_crawler_telegram_web_rss(tmp_path):
 def test_html_text_skips_nav_and_scripts():
     title, text = html_text("<title>T</title><nav>menu</nav><script>x=1</script><p>Hello</p><p>World</p>")
     assert title == "T" and "menu" not in text and "x=1" not in text and "Hello" in text
+
+
+def test_hidden_links_become_contacts_and_own_footer_is_ignored(tmp_path):
+    html = """<div class="tgme_widget_message" data-post="spotuz/7"><div class="tgme_widget_message_text">
+      Партнёрский материал. <a href="https://t.me/super_bonus_bot">Регистрация</a> ·
+      <a href="https://t.me/spotuz">Telegram</a> <a href="https://instagram.com/spot.uz">Instagram</a>
+      <a href="https://youtube.com/@SpotUz">YouTube</a></div><time datetime="2026-12-01T10:00:00+00:00"></time></div>"""
+    _, posts = parse_page(html)
+    assert "https://t.me/super_bonus_bot" in posts[0]["links"]
+    s = Store(tmp_path / "e.db")
+    s.add_posts([{"id": "x", "channel": "spotuz", "text": posts[0]["text"], "links": posts[0]["links"]}])
+    with sqlite3.connect(s.path) as c:
+        ents = {tuple(r) for r in c.execute("SELECT kind, value FROM entities")}
+    assert ents == {("telegram", "super_bonus_bot")}

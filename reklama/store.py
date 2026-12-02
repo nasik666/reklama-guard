@@ -345,7 +345,8 @@ class Store(AccountsMixin):
             c.executescript(SCHEMA)
             # миграция старых баз: новые колонки постов
             cols = {r[1] for r in c.execute("PRAGMA table_info(posts)")}
-            for col, ddl in (("source_id", "INTEGER"), ("ad_score", "INTEGER NOT NULL DEFAULT 0"), ("media_url", "TEXT")):
+            for col, ddl in (("source_id", "INTEGER"), ("ad_score", "INTEGER NOT NULL DEFAULT 0"), ("media_url", "TEXT"),
+                             ("links", "TEXT")):
                 if col not in cols:
                     c.execute(f"ALTER TABLE posts ADD COLUMN {col} {ddl}")
 
@@ -384,13 +385,16 @@ class Store(AccountsMixin):
                     continue
                 cur = c.execute(
                     "INSERT OR IGNORE INTO posts(id, source, channel, url, text, date, views, has_photo, photo_path,"
-                    " text_hash, collected_at, source_id, ad_score, media_url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    " text_hash, collected_at, source_id, ad_score, media_url, links) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (str(r["id"]), r.get("source"), r.get("channel"), r.get("url"), text, r.get("date"),
                      r.get("views"), int(bool(r.get("has_photo") or r.get("photo"))), r.get("photo"),
-                     text_hash(text), _now(), r.get("source_id"), int(r.get("ad_score") or 0), r.get("media_url")))
+                     text_hash(text), _now(), r.get("source_id"), int(r.get("ad_score") or 0), r.get("media_url"),
+                     json.dumps(r["links"]) if r.get("links") else None))
                 if cur.rowcount:
                     added += 1
-                    for e in extract_entities(text, own_channel=r.get("channel")):
+                    # контакты ищем и в тексте, и в ссылках, спрятанных под словами
+                    ent_text = text + ("\n" + "\n".join(r["links"]) if r.get("links") else "")
+                    for e in extract_entities(ent_text, own_channel=r.get("channel")):
                         c.execute("INSERT OR IGNORE INTO entities(post_id, kind, value, raw) VALUES (?,?,?,?)",
                                   (str(r["id"]), e.kind, e.value, e.raw))
         return added
@@ -719,3 +723,17 @@ class Store(AccountsMixin):
         return [{"id": r["id"], "text": r["text"], "labels": json.loads(r["final_categories"]),
                  "source": r["source"], "origin": "inspector"} for r in rows]
 
+
+
+def recompute_entities(store: "Store") -> int:
+    """Пересчитать контакты всех постов (после изменения правил извлечения). Ссылки берутся из колонки links."""
+    n = 0
+    with store._conn() as c:
+        rows = c.execute("SELECT id, text, channel, links FROM posts").fetchall()
+        c.execute("DELETE FROM entities")
+        for r in rows:
+            links = json.loads(r["links"]) if r["links"] else []
+            for e in extract_entities(r["text"] + ("\n" + "\n".join(links) if links else ""), own_channel=r["channel"]):
+                c.execute("INSERT OR IGNORE INTO entities(post_id, kind, value, raw) VALUES (?,?,?,?)", (r["id"], e.kind, e.value, e.raw))
+                n += 1
+    return n
