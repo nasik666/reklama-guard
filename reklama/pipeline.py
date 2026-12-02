@@ -144,6 +144,7 @@ class Analyzer:
         own_page = None
         sensitive = None
         llm_model = None
+        llm_usage: dict = {}
         if llm_on and (nt.original or image or frames):
             hints = sorted({f"{h.category}: «{h.quote}» ({h.note})" if h.quote else f"{h.category}: {h.note}" for h in hits})
             hints += [f"{c}: ML p={p:.2f}" for c, p in m_scores.items() if p >= 0.5]
@@ -155,6 +156,7 @@ class Analyzer:
                 own_page = getattr(res, "own_seller_page", None)
                 sensitive = getattr(res, "sensitive", None)
                 llm_model = getattr(res, "model", "") or None
+                llm_usage = dict(getattr(res, "usage", None) or {})
                 for v in res.violations:
                     if _find(v.quote, nt.original) is None and _find(v.quote, nt.text) is None and not image and not frames:
                         v.confidence *= 0.7  # цитата не найдена дословно — снижаем доверие
@@ -239,5 +241,5 @@ class Analyzer:
             risk_score=round(risk, 3), violations=violations, summary=summary, layers_used=layers_used,
             errors=errors, latency_ms=int((time.time() - t0) * 1000), is_ad=is_ad, own_seller_page=own_page,
             sensitive_content=sensitive,
-            llm_model=llm_model,
+            llm_model=llm_model, llm_usage=llm_usage,
         )

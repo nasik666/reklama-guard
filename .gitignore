@@ -22,3 +22,4 @@ data/complaints/
 *.db-wal
 *.db-shm
 data/external/
+*.tsbuildinfo

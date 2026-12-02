@@ -43,6 +43,7 @@ class AnalysisResult(BaseModel):
     sensitive_content: bool | None = None  # нагота, насилие, шок — медиа скрывается в интерфейсе до клика
     own_seller_page: bool | None = None  # ст. 2 п. 9: собственная страница продавца — серая зона, максимум «на проверку»
     llm_model: str | None = None
+    llm_usage: dict[str, int] = Field(default_factory=dict)  # токены разбора: input/output/cache_read/cache_write
 
 
 class AdInput(BaseModel):
