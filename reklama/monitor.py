@@ -14,13 +14,14 @@ import logging
 import mimetypes
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .llm import TRIAGE_EFFORT, TRIAGE_MODEL
 from .pipeline import DEFAULT_ML_PATH, WEAK_CATEGORIES, Analyzer
 from .schema import AnalysisResult
-from .store import Store, text_hash
+from .store import Store, media_kind, text_hash
 
 log = logging.getLogger("reklama.monitor")
 
@@ -60,8 +61,10 @@ class RunReport:
 
 
 class Monitor:
-    def __init__(self, store: Store, triage: Analyzer, full: Analyzer, workers: int = 4):
+    def __init__(self, store: Store, triage: Analyzer, full: Analyzer, workers: int = 4,
+                 video_fetcher: Callable[[dict], str | None] | None = None):
         self.store, self.triage, self.full, self.workers = store, triage, full, workers
+        self.video_fetcher = video_fetcher  # Crawler.fetch_video: видео поста скачивается при открытии
 
     def run(self, limit: int = 100, full_limit: int | None = None) -> RunReport:
         """Обработать до `limit` новых постов. full_limit ограничивает число дорогих полных разборов."""
@@ -103,7 +106,8 @@ class Monitor:
             return case_id
         if self.full.llm is not None and self.store.ai_reviews_today() >= daily_limit:
             raise BudgetExceeded(daily_limit)
-        res = self._run_static(self.full, post)
+        video = self._post_video(post)
+        res = self._run_static(self.full, post, video)
         aid = self.store.save_analysis(post_id, "full", res)
         case_id = self.store.upsert_case(post_id, aid, res, origin="monitoring", force=True, actor=actor)
         self.store.log(actor, "ai_review", case_id, model=res.llm_model)
@@ -117,11 +121,31 @@ class Monitor:
             log.warning("analysis failed for %s: %s", post.get("id"), e)
             return None
 
+    def _post_video(self, post: dict) -> bytes | None:
+        """Видео поста: уже скачанное (заранее, сборщиком) или скачать сейчас. Ошибка скачивания не мешает
+        разобрать текст и фото."""
+        for p in (post.get("video_path"), post.get("photo_path") if media_kind(post.get("photo_path")) == "video" else None):
+            if p and Path(p).is_file():
+                return Path(p).read_bytes()
+        if not post.get("media_url") or self.video_fetcher is None:
+            return None
+        try:
+            path = self.video_fetcher(post)
+        except Exception as e:
+            log.warning("video download failed for %s: %s", post.get("id"), e)
+            return None
+        if not path:
+            return None
+        self.store.set_post_video(post["id"], path)
+        return Path(path).read_bytes()
+
     @staticmethod
-    def _run_static(analyzer: Analyzer, post: dict) -> AnalysisResult:
+    def _run_static(analyzer: Analyzer, post: dict, video: bytes | None = None) -> AnalysisResult:
         img, mt = _image(post)
+        if media_kind(post.get("photo_path")) == "video":
+            img = None  # путь указывает на видео — оно идёт отдельно, не как картинка
         return analyzer.analyze(post["text"], image=img, image_media_type=mt, source=post.get("source"),
-                                channel=post.get("channel"))
+                                channel=post.get("channel"), **({"video": video} if video is not None else {}))
 
     def complaint(self, text: str, url: str | None = None, image: bytes | None = None,
                   image_media_type: str = "image/jpeg", source: str = "complaint",

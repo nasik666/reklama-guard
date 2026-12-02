@@ -77,6 +77,7 @@ export interface Post {
   has_photo: number;
   photo_path: string | null;
   media_kind: "image" | "video" | null;
+  has_video: boolean; // видео поста скачано отдельно от фото (Telegram)
 }
 
 export interface Related {
@@ -287,7 +288,7 @@ export const api = {
     request<Feed>(`/feed${qs({ ...f, only_ads: f.only_ads === undefined ? undefined : String(f.only_ads) })}`),
   openPost: (postId: string) => request<{ case_id: number }>(`/feed/${encodeURIComponent(postId)}/open`, { method: "POST" }),
   case: (id: number) => request<CaseCard>(`/cases/${id}`),
-  mediaUrl: (id: number) => `/api/cases/${id}/media`,
+  mediaUrl: (id: number, kind: "main" | "video" = "main") => `/api/cases/${id}/media${kind === "video" ? "?kind=video" : ""}`,
   decide: (id: number, body: { action: string; note?: string; categories?: string[] }) =>
     request<CaseRow>(`/cases/${id}/decision`, { method: "POST", body: JSON.stringify(body) }),
   deleteCase: (id: number, reason: string) =>

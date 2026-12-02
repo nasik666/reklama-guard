@@ -23,6 +23,7 @@ WHISPER_MODEL = os.getenv("REKLAMA_WHISPER_MODEL", "mlx-community/whisper-large-
 N_FRAMES = int(os.getenv("REKLAMA_VIDEO_FRAMES", "4"))
 MAX_VIDEO_BYTES = 50 * 1024 * 1024
 FRAME_WIDTH = 1024
+EXPECTED_LANGS = {"uz", "ru", "en"}
 
 
 @dataclass
@@ -50,6 +51,10 @@ def transcribe(wav: Path) -> tuple[str, str | None]:
     import mlx_whisper  # тяжёлый импорт — только когда реально нужен
 
     r = mlx_whisper.transcribe(str(wav), path_or_hf_repo=WHISPER_MODEL)
+    if r.get("language") not in EXPECTED_LANGS:
+        # автоопределение путает узбекскую речь с персидской/турецкой и пишет вязью — для рекламы в Узбекистане
+        # такой результат почти всегда ошибка, поэтому распознаём заново как узбекский
+        r = mlx_whisper.transcribe(str(wav), path_or_hf_repo=WHISPER_MODEL, language="uz")
     return (r.get("text") or "").strip(), r.get("language")
 
 

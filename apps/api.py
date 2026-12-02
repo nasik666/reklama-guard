@@ -58,7 +58,8 @@ async def lifespan(app: FastAPI):
         store.create_user("admin", "Начальник", "chief", os.environ["REKLAMA_ADMIN_PASSWORD"])
     prelim = Analyzer(ml_path=None, use_llm=False, ml=full.ml)
     crawler = Crawler(store, prelim)
-    state.update(analyzer=full, triage=triage, store=store, monitor=Monitor(store, triage, full), crawler=crawler)
+    state.update(analyzer=full, triage=triage, store=store, monitor=Monitor(store, triage, full, video_fetcher=crawler.fetch_video),
+                 crawler=crawler)
     stop = start_background(crawler) if os.getenv("REKLAMA_CRAWLER", "1") not in ("0", "false", "no") else None
     yield
     if stop is not None:
@@ -296,9 +297,9 @@ def get_case(case_id: int, user: dict = Depends(user_or_service)):
 
 
 @app.get("/cases/{case_id}/media")
-def case_media(case_id: int, user: dict = Depends(current_user)):
+def case_media(case_id: int, kind: Literal["main", "video"] = "main", user: dict = Depends(current_user)):
     card = _store().get_case(case_id)
-    path = (card or {}).get("post", {}).get("photo_path")
+    path = (card or {}).get("post", {}).get("photo_path" if kind == "main" else "video_path")
     if not path:
         raise HTTPException(404, "no media")
     p = Path(path).resolve()

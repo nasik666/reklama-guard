@@ -51,3 +51,21 @@ def test_pipeline_video_speech_offline_and_frames_to_llm(video, monkeypatch):
     res = an.analyze("", video=video)
     frames = an.llm.analyze.call_args.kwargs["images"]
     assert len(frames) == media.N_FRAMES and res.status == "violation"
+
+
+def test_transcribe_retries_as_uzbek_when_language_misdetected(monkeypatch, tmp_path):
+    """Whisper путает узбекскую речь с персидской (вязь) — тогда распознаём заново с language='uz'."""
+    import types
+
+    from reklama import media
+    calls = []
+
+    def fake(path, path_or_hf_repo, language=None):
+        calls.append(language)
+        return {"text": "Bu video aynan siz uchun", "language": "uz"} if language == "uz" else {"text": "بو ویدیو", "language": "fa"}
+    monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(transcribe=fake))
+    assert media.transcribe(tmp_path / "a.wav") == ("Bu video aynan siz uchun", "uz") and calls == [None, "uz"]
+    calls.clear()
+    monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(
+        transcribe=lambda *a, **k: calls.append(k.get("language")) or {"text": "Скидка", "language": "ru"}))
+    assert media.transcribe(tmp_path / "a.wav")[1] == "ru" and calls == [None]      # русский не трогаем

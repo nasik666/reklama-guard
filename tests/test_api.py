@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from reklama.crawler import Crawler, html_text  # noqa: E402
 from reklama.llm import LLMResult, LLMViolation  # noqa: E402
+from reklama.monitor import Monitor  # noqa: E402
 from reklama.pipeline import Analyzer  # noqa: E402
 from reklama.store import Store  # noqa: E402
 from reklama.telegram_web import parse_page, parse_views  # noqa: E402
@@ -220,3 +221,60 @@ def test_hidden_links_become_contacts_and_own_footer_is_ignored(tmp_path):
     with sqlite3.connect(s.path) as c:
         ents = {tuple(r) for r in c.execute("SELECT kind, value FROM entities")}
     assert ents == {("telegram", "super_bonus_bot")}
+
+
+def test_video_downloaded_on_open_with_fresh_link(tmp_path, monkeypatch):
+    """Видео Telegram-поста скачивается, когда инспектор открыл пост; протухшая ссылка CDN обновляется со страницы."""
+    from reklama import media
+
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(str(req.url))
+        if req.url.host == "t.me":
+            return httpx.Response(200, text=TG_HTML)
+        if req.url.path == "/v102.mp4":
+            return httpx.Response(200, content=b"\x00\x00mp4", headers={"content-type": "video/mp4"})
+        return httpx.Response(403)                                          # старая ссылка протухла
+    monkeypatch.setattr(media, "extract_video", lambda data, **kw: media.VideoContent(
+        frames=[], transcript="Mostbet: stavka qiling, bonus 200%", duration=10.0))
+    store = Store(tmp_path / "v.db")
+    an = Analyzer(ml_path=None, use_llm=False)
+    cr = Crawler(store, an, media_dir=tmp_path / "media", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    store.add_posts([{"id": "tg-uyjoylar-102", "channel": "uyjoylar", "source": "telegram", "text": "Yangi video",
+                      "media_url": "https://cdn.example/old.mp4"}])
+    cid = Monitor(store, an, an, video_fetcher=cr.fetch_video).review("tg-uyjoylar-102", "test", daily_limit=10)
+    assert any("before=103" in u for u in seen)                            # свежая ссылка взята со страницы канала
+    card = store.get_case(cid)
+    assert card["post"]["has_video"] and Path(card["post"]["video_path"]).read_bytes() == b"\x00\x00mp4"
+    assert "[Речь в видео]" in card["analysis"]["text"] and card["analysis"]["status"] != "clean"
+
+
+def test_crawler_prefetches_videos_of_ad_like_posts(tmp_path):
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/ok.mp4":
+            return httpx.Response(200, content=b"mp4", headers={"content-type": "video/mp4"})
+        if req.url.host == "t.me":
+            return httpx.Response(200, text="<html></html>")
+        return httpx.Response(404)
+    store = Store(tmp_path / "pf.db")
+    cr = Crawler(store, Analyzer(ml_path=None, use_llm=False), media_dir=tmp_path / "media",
+                 client=httpx.Client(transport=httpx.MockTransport(handler)))
+    store.add_posts([{"id": "tg-a-1", "channel": "a", "text": "ad", "ad_score": 4, "media_url": "https://cdn.example/ok.mp4"},
+                     {"id": "tg-a-2", "channel": "a", "text": "ad", "ad_score": 3, "media_url": "https://cdn.example/gone.mp4"},
+                     {"id": "tg-a-3", "channel": "a", "text": "news", "ad_score": 0, "media_url": "https://cdn.example/ok.mp4"}])
+    assert cr.prefetch_videos(limit=5) == 1
+    assert store.get_post("tg-a-1")["video_path"] and store.get_post("tg-a-3")["video_path"] is None  # не реклама — не качаем
+    assert cr.prefetch_videos(limit=5) == 0 and "tg-a-2" in cr._video_failed                            # битое не повторяем
+
+
+def test_video_download_failure_does_not_block_review(tmp_path):
+    store = Store(tmp_path / "v2.db")
+    an = Analyzer(ml_path=None, use_llm=False)
+    cr = Crawler(store, an, media_dir=tmp_path / "media",
+                 client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404))))
+    store.add_posts([{"id": "tg-ch-5", "channel": "ch", "source": "telegram", "text": "Narxi 100 $",
+                      "media_url": "https://cdn.example/gone.mp4"}])
+    cid = Monitor(store, an, an, video_fetcher=cr.fetch_video).review("tg-ch-5", "test", daily_limit=10)
+    post = store.get_case(cid)["post"]
+    assert post["media_kind"] is None and not post["has_video"]            # видео нет, текст всё равно разобран

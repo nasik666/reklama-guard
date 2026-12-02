@@ -14,14 +14,14 @@ import {
 } from "../components/ui";
 import { fmtDate, fmtDateTime, useCategoryName, useIsChief, useSession, useStrings } from "../session";
 
-function MediaView({ id, kind, sensitive }: { id: number; kind: "image" | "video"; sensitive: boolean }) {
+function MediaView({ src, kind, sensitive }: { src: string; kind: "image" | "video"; sensitive: boolean }) {
   const s = useStrings();
   const [shown, setShown] = useState(!sensitive);
   const media =
     kind === "video" ? (
-      <video src={api.mediaUrl(id)} controls={shown} preload="metadata" className="max-h-[480px] w-full rounded-lg bg-black" />
+      <video src={src} controls={shown} preload="metadata" className="max-h-[480px] w-full rounded-lg bg-black" />
     ) : (
-      <img src={api.mediaUrl(id)} alt={s.card.media.image} className="max-h-[520px] rounded-lg border border-line object-contain" />
+      <img src={src} alt={s.card.media.image} className="max-h-[520px] rounded-lg border border-line object-contain" />
     );
   if (shown) return media;
   return (
@@ -286,28 +286,35 @@ export function CasePage() {
                   .join(" · ")}
               </p>
             )}
-            {post.media_kind && <p className="mb-2 text-xs text-ink-2">▸ {s.card.mediaText}</p>}
-            <HighlightedText text={post.text} result={analysis} />
+            {(post.media_kind || post.has_video) && <p className="mb-2 text-xs text-ink-2">▸ {s.card.mediaText}</p>}
+            {/* текст разбора = подпись + распознанное с картинки и речь из видео; позиции цитат посчитаны по нему */}
+            <HighlightedText text={analysis?.text || post.text} result={analysis} />
           </Card>
 
-          {post.media_kind && (
-            <Card
-              title={s.card.media[post.media_kind]}
-              right={
-                <a href={api.mediaUrl(c.id)} target="_blank" rel="noreferrer noopener" className="text-sm text-brand-800 hover:underline">
-                  {s.card.openFile} ↗
-                </a>
-              }
-            >
-              <MediaView
-                key={c.id}
-                id={c.id}
-                kind={post.media_kind}
-                // скрываем и то, что AI-юрист не смотрел (LLM выключен или отказался анализировать контент)
-                sensitive={!!analysis?.sensitive_content || !analysis?.layers_used.includes("llm")}
-              />
-            </Card>
-          )}
+          {[
+            post.media_kind ? { kind: post.media_kind, src: api.mediaUrl(c.id) } : null,
+            post.has_video ? { kind: "video" as const, src: api.mediaUrl(c.id, "video") } : null,
+          ]
+            .filter((m) => m !== null)
+            .map((m) => (
+              <Card
+                key={m.src}
+                title={s.card.media[m.kind]}
+                right={
+                  <a href={m.src} target="_blank" rel="noreferrer noopener" className="text-sm text-brand-800 hover:underline">
+                    {s.card.openFile} ↗
+                  </a>
+                }
+              >
+                <MediaView
+                  key={`${c.id}-${m.src}`}
+                  src={m.src}
+                  kind={m.kind}
+                  // скрываем и то, что AI-юрист не смотрел (LLM выключен или отказался анализировать контент)
+                  sensitive={!!analysis?.sensitive_content || !analysis?.layers_used.includes("llm")}
+                />
+              </Card>
+            ))}
 
           {analysis?.summary && (
             <Card title={s.card.aiVerdict}>

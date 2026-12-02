@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import re
 import threading
 import time
@@ -30,6 +31,10 @@ from .telegram_web import fetch_channel
 log = logging.getLogger("reklama.crawler")
 MEDIA_DIR = Path(__file__).resolve().parent.parent / "data" / "tg_photos"
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
+MAX_VIDEO_BYTES = 50 * 1024 * 1024  # как и в media.extract_video
+PREFETCH_VIDEOS = os.getenv("REKLAMA_PREFETCH_VIDEO", "1") not in ("0", "false", "no")
+PREFETCH_MIN_SCORE = 2   # «похоже на рекламу»
+PREFETCH_PER_CYCLE = 3   # видео за один цикл сборщика (~раз в минуту)
 UA = {"User-Agent": "Mozilla/5.0 (compatible; ReklamaGuard/0.3; regulator ad monitoring prototype)"}
 
 
@@ -81,6 +86,7 @@ class Crawler:
         self.store, self.prelim, self.media_dir = store, prelim, media_dir
         self.client = client or httpx.Client(headers=UA, timeout=20, follow_redirects=True)
         self.lock = threading.Lock()
+        self._video_failed: set[str] = set()
 
     # ---------- общий путь: новый пост -> лента ----------
     def _ingest(self, src: dict, rows: list[dict]) -> int:
@@ -109,6 +115,45 @@ class Crawler:
             path = self.media_dir / f"{name}.jpg"
             path.write_bytes(r.content)
             return str(path)
+        except httpx.HTTPError:
+            return None
+
+    def fetch_video(self, post: dict) -> str | None:
+        """Видео Telegram-поста скачивается только когда инспектор открыл пост (не на каждом обходе: это сотни МБ).
+        Ссылка CDN временная: если она протухла, берём свежую со страницы канала. Возвращает путь к файлу."""
+        url, pid = post.get("media_url"), post.get("id", "")
+        m = re.fullmatch(r"tg-(.+)-(\d+)", pid)
+        if not url or not m:
+            return None
+        ch, msg = m.group(1), int(m.group(2))
+        data = self._download_video(url)
+        if data is None:
+            try:
+                _, posts = fetch_channel(self.client, ch, before=msg + 1)
+                fresh = next((p["video"] for p in posts if p["id"] == msg and p["video"]), None)
+            except httpx.HTTPError:
+                fresh = None
+            data = self._download_video(fresh) if fresh else None
+        if data is None:
+            return None
+        self.media_dir.mkdir(parents=True, exist_ok=True)
+        path = self.media_dir / f"{ch}_{msg}.mp4"
+        path.write_bytes(data)
+        return str(path)
+
+    def _download_video(self, url: str) -> bytes | None:
+        try:
+            with self.client.stream("GET", url) as r:
+                if r.status_code != 200 or not r.headers.get("content-type", "").startswith("video/"):
+                    return None
+                if int(r.headers.get("content-length") or 0) > MAX_VIDEO_BYTES:
+                    return None
+                buf = bytearray()
+                for chunk in r.iter_bytes():
+                    buf += chunk
+                    if len(buf) > MAX_VIDEO_BYTES:
+                        return None
+                return bytes(buf)
         except httpx.HTTPError:
             return None
 
@@ -190,7 +235,22 @@ class Crawler:
             added, status = self.run_source(src)
             out.append((src["id"], added, status))
             time.sleep(1)  # вежливая пауза между источниками
+        if PREFETCH_VIDEOS:
+            self.prefetch_videos(PREFETCH_PER_CYCLE)
         return out
+
+    def prefetch_videos(self, limit: int = 2) -> int:
+        """Заранее скачать видео похожих на рекламу постов, чтобы разбор при открытии не ждал загрузку.
+        По несколько штук за цикл; не скачавшиеся больше не пробуем до перезапуска."""
+        done = 0
+        for post in self.store.posts_without_video(PREFETCH_MIN_SCORE, limit, skip=self._video_failed):
+            path = self.fetch_video(post)
+            if path:
+                self.store.set_post_video(post["id"], path)
+                done += 1
+            else:
+                self._video_failed.add(post["id"])
+        return done
 
 
 def start_background(crawler: Crawler, every_sec: int = 60) -> threading.Event:

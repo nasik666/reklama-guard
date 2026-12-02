@@ -346,7 +346,7 @@ class Store(AccountsMixin):
             # миграция старых баз: новые колонки постов
             cols = {r[1] for r in c.execute("PRAGMA table_info(posts)")}
             for col, ddl in (("source_id", "INTEGER"), ("ad_score", "INTEGER NOT NULL DEFAULT 0"), ("media_url", "TEXT"),
-                             ("links", "TEXT")):
+                             ("links", "TEXT"), ("video_path", "TEXT")):
                 if col not in cols:
                     c.execute(f"ALTER TABLE posts ADD COLUMN {col} {ddl}")
 
@@ -403,6 +403,18 @@ class Store(AccountsMixin):
         with self._conn() as c:
             row = c.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
         return dict(row) if row else None
+
+    def set_post_video(self, post_id: str, path: str) -> None:
+        """Видео поста, скачанное позже (заранее для похожих на рекламу или при открытии инспектором)."""
+        with self._conn() as c:
+            c.execute("UPDATE posts SET video_path=?, has_photo=1 WHERE id=?", (path, post_id))
+
+    def posts_without_video(self, min_ad_score: int = 2, limit: int = 5, skip: set[str] | frozenset = frozenset()) -> list[dict]:
+        """Посты с видео, которое ещё не скачано: сначала самые «рекламные» и свежие."""
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM posts WHERE media_url IS NOT NULL AND video_path IS NULL AND ad_score>=?"
+                             " ORDER BY ad_score DESC, collected_at DESC LIMIT ?", (min_ad_score, limit + len(skip))).fetchall()
+        return [dict(r) for r in rows if r["id"] not in skip][:limit]
 
     def pending_posts(self, stage: str = "triage", limit: int = 100) -> list[dict]:
         with self._conn() as c:
@@ -611,6 +623,7 @@ class Store(AccountsMixin):
             audit = [dict(x) | {"details": json.loads(x["details"]) if x["details"] else None} for x in c.execute(
                 "SELECT * FROM audit_log WHERE case_id=? ORDER BY id", (case_id,)).fetchall()]
         post["media_kind"] = media_kind(post.get("photo_path"))
+        post["has_video"] = bool(post.get("video_path")) and post["media_kind"] != "video"
         return {"case": case, "post": post, "analysis": json.loads(a["result_json"]) if a else None,
                 "analysis_meta": {k: a[k] for k in ("stage", "llm_model", "law_version", "created_at")} if a else None,
                 "analyses": analyses, "entities": ents, "same_text": same_text, "warnings": warnings, "audit": audit}
@@ -643,15 +656,17 @@ class Store(AccountsMixin):
             if row is None:
                 raise KeyError(case_id)
             post_id = row["post_id"]
-            photo = (c.execute("SELECT photo_path FROM posts WHERE id=?", (post_id,)).fetchone() or [None])[0]
+            photo, video = c.execute("SELECT photo_path, video_path FROM posts WHERE id=?", (post_id,)).fetchone() \
+                or (None, None)
             c.execute("DELETE FROM warnings WHERE case_id=?", (case_id,))
             c.execute("DELETE FROM cases WHERE id=?", (case_id,))
             c.execute("DELETE FROM analyses WHERE post_id=?", (post_id,))
             c.execute("DELETE FROM entities WHERE post_id=?", (post_id,))
             c.execute("DELETE FROM posts WHERE id=?", (post_id,))
-            self._log(c, actor, "case_deleted", case_id, reason=reason, post_id=post_id, had_media=bool(photo))
-        if photo:
-            Path(photo).unlink(missing_ok=True)
+            self._log(c, actor, "case_deleted", case_id, reason=reason, post_id=post_id, had_media=bool(photo or video))
+        for f in (photo, video):
+            if f:
+                Path(f).unlink(missing_ok=True)
 
     def add_warning(self, case_id: int, lang: str, text: str, model: str | None, actor: str | None) -> int:
         with self._conn() as c:
