@@ -232,8 +232,26 @@ export function CasePage() {
                   .join(" · ")}
               </p>
             )}
+            {post.media_kind && <p className="mb-2 text-xs text-ink-2">▸ {s.card.mediaText}</p>}
             <HighlightedText text={post.text} result={analysis} />
           </Card>
+
+          {post.media_kind && (
+            <Card
+              title={s.card.media[post.media_kind]}
+              right={
+                <a href={api.mediaUrl(c.id)} target="_blank" rel="noreferrer noopener" className="text-sm text-brand-800 hover:underline">
+                  {s.card.openFile} ↗
+                </a>
+              }
+            >
+              {post.media_kind === "video" ? (
+                <video src={api.mediaUrl(c.id)} controls preload="metadata" className="max-h-[480px] w-full rounded-lg bg-black" />
+              ) : (
+                <img src={api.mediaUrl(c.id)} alt={s.card.media.image} className="max-h-[520px] rounded-lg border border-line object-contain" />
+              )}
+            </Card>
+          )}
 
           {analysis?.summary && (
             <Card title={s.card.aiVerdict}>

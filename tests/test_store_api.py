@@ -253,3 +253,22 @@ def test_complaint_without_signs_still_reaches_inspector(store):
     r = Monitor(store, an, an).complaint("Свежий хлеб каждое утро, ждём вас!")
     case = store.get_case(r["case_id"])["case"]
     assert case["ai_status"] == "review" and case["origin"] == "complaint" and case["complaints"] == 1
+
+
+def test_case_media_served_and_path_restricted(client, tmp_path):
+    import io, sqlite3
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 40), (200, 30, 30)).save(buf, format="PNG")
+    r = client.post("/complaints/image", files={"file": ("ad.png", buf.getvalue(), "image/png")},
+                    data={"text": "Mostbet bonus 200%"}).json()
+    cid = r["case_id"]
+    assert client.get(f"/cases/{cid}").json()["post"]["media_kind"] == "image"
+    assert any(i["media_kind"] == "image" for i in client.get("/cases?state=all").json()["items"])
+    m = client.get(f"/cases/{cid}/media")
+    assert m.status_code == 200 and m.headers["content-type"].startswith("image/")
+    # подмена пути в базе на файл вне папок доказательств -> 404
+    db = client.get("/health").json()["db"]
+    with sqlite3.connect(db) as c:
+        c.execute("UPDATE posts SET photo_path='/etc/hosts' WHERE id=(SELECT post_id FROM cases WHERE id=?)", (cid,))
+    assert client.get(f"/cases/{cid}/media").status_code == 404

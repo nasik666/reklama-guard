@@ -62,6 +62,7 @@ export interface CaseRow {
   views?: number | null;
   source?: string | null;
   snippet?: string;
+  media_kind?: "image" | "video" | null;
 }
 
 export interface Post {
@@ -74,6 +75,7 @@ export interface Post {
   views: number | null;
   has_photo: number;
   photo_path: string | null;
+  media_kind: "image" | "video" | null;
 }
 
 export interface Related {
@@ -219,6 +221,7 @@ export const api = {
   cases: (f: { state?: string; category?: string; ai_status?: string; origin?: string; q?: string; limit?: number; offset?: number }) =>
     request<{ total: number; items: CaseRow[] }>(`/cases${qs(f)}`),
   case: (id: number) => request<CaseCard>(`/cases/${id}`),
+  mediaUrl: (id: number) => `/api/cases/${id}/media`,
   decide: (id: number, body: { action: string; inspector: string; note?: string; categories?: string[] }) =>
     request<CaseRow>(`/cases/${id}/decision`, { method: "POST", body: JSON.stringify(body) }),
   warning: (id: number, body: { lang: "uz" | "ru"; inspector: string }) =>

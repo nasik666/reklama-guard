@@ -28,6 +28,7 @@ FastAPI, `uvicorn apps.api:app --port 8000`, интерактивная доку
 | Метод | Путь | Что делает |
 |---|---|---|
 | GET | `/cases?state=new&category=&channel=&ai_status=&origin=&q=&limit=&offset=` | очередь по приоритету; `state=all` — все |
+| GET | `/cases/{id}/media` | приложенная картинка или видео кейса (только из папок доказательств `data/complaints`, `data/tg_photos`) |
 | GET | `/cases/{id}` | карточка: пост, полный анализ, версия модели и закона, контакты и где они ещё встречаются, та же реклама в других каналах, черновики, журнал |
 | POST | `/cases/{id}/decision` | `{"action": "confirm"/"reject"/"expert"/"reopen", "inspector", "note"?, "categories"?}` |
 | POST | `/cases/{id}/warning` | `{"lang": "uz"/"ru", "inspector"}` → черновик предупреждения (только для подтверждённых) |

@@ -44,6 +44,7 @@ dp = Dispatcher()
 http = httpx.AsyncClient(base_url=API, timeout=180)
 modes: dict[int, str] = {}                 # user_id -> complaint | check
 pending: dict[int, Message] = {}           # сообщение, присланное до выбора режима
+last_checked: dict[int, Message] = {}      # последнее сообщение самопроверки — для кнопки «Отправить инспектору»
 usage: dict[tuple[int, date], int] = defaultdict(int)
 _categories: dict[str, dict] = {}
 
@@ -53,6 +54,10 @@ T = {
                  "Перешлите мне рекламный пост, текст или фото рекламы и выберите, что сделать:",
         "btn_complaint": "📣 Пожаловаться на рекламу",
         "btn_check": "🔍 Проверить свою рекламу",
+        "btn_escalate": "📣 Отправить инспектору",
+        "check_footer": "ℹ️ Это самопроверка: результат не сохранён и инспектору не передан. "
+                        "Чтобы пожаловаться на эту рекламу, нажмите кнопку ниже.",
+        "escalate_missing": "Не нашёл сообщение для жалобы. Пришлите рекламу ещё раз после /complaint.",
         "ask_mode": "Что сделать с этим сообщением?",
         "mode_complaint": "Режим жалобы. Перешлите пост из канала, отправьте текст или фото рекламы.",
         "mode_check": "Режим самопроверки. Отправьте текст или макет — результат не сохраняется и инспекторам не передаётся.",
@@ -74,6 +79,10 @@ T = {
                  "kurashishga yordam beraman.\n\nMenga reklama postini, matnini yoki rasmini yuboring va nima qilishni tanlang:",
         "btn_complaint": "📣 Reklama ustidan shikoyat",
         "btn_check": "🔍 O'z reklamamni tekshirish",
+        "btn_escalate": "📣 Inspektorga yuborish",
+        "check_footer": "ℹ️ Bu o'zini tekshirish: natija saqlanmadi va inspektorga yuborilmadi. "
+                        "Bu reklama ustidan shikoyat qilish uchun quyidagi tugmani bosing.",
+        "escalate_missing": "Shikoyat uchun xabar topilmadi. /complaint dan keyin reklamani qayta yuboring.",
         "ask_mode": "Bu xabar bilan nima qilay?",
         "mode_complaint": "Shikoyat rejimi. Kanaldan postni yo'naltiring, reklama matni yoki rasmini yuboring.",
         "mode_check": "O'zini tekshirish rejimi. Matn yoki maketni yuboring — natija saqlanmaydi va inspektorlarga berilmaydi.",
@@ -204,8 +213,15 @@ async def process(m: Message, bot: Bot, mode: str) -> None:
         reply = await (do_complaint(m, bot, lang) if mode == "complaint" else do_check(m, bot, lang))
     except httpx.HTTPError as e:
         log.warning("API error: %s", e)
-        reply = T[lang]["api_down"]
-    await wait.edit_text(reply)
+        await wait.edit_text(T[lang]["api_down"])
+        return
+    if mode == "check":  # явно сказать, что ничего не сохранено, и дать одной кнопкой отправить жалобу
+        last_checked[m.from_user.id] = m
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=T[lang]["btn_escalate"],
+                                                                         callback_data="escalate")]])
+        await wait.edit_text(f"{reply}\n\n{T[lang]['check_footer']}", reply_markup=kb)
+    else:
+        await wait.edit_text(reply)
 
 
 @dp.message(CommandStart())
@@ -246,6 +262,18 @@ async def choose_mode(cb: CallbackQuery, bot: Bot):
         await process(msg, bot, mode)
     elif cb.message:
         await cb.message.answer(T[lang]["mode_complaint" if mode == "complaint" else "mode_check"])
+
+
+@dp.callback_query(F.data == "escalate")
+async def escalate(cb: CallbackQuery, bot: Bot):
+    """Самопроверка -> жалоба инспектору одной кнопкой."""
+    await cb.answer()
+    msg = last_checked.pop(cb.from_user.id, None)
+    if msg is None:
+        if cb.message:
+            await cb.message.answer(T[lang_of(cb.from_user)]["escalate_missing"])
+        return
+    await process(msg, bot, "complaint")
 
 
 @dp.message(F.photo | F.video | F.video_note | F.animation | F.text | F.caption)

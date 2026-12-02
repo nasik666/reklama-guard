@@ -76,6 +76,9 @@ const ru = {
     ownPage:
       "Похоже на собственный канал или страницу продавца (ст. 2 п. 9). Акции и утверждения об ассортименте здесь не считаются рекламой. Цены в валюте остаются нарушением, а рискованные темы (лекарства, финансы, запрещённые товары) — на проверку инспектора.",
     errors: "Предупреждения анализа",
+    media: { image: "Приложенное изображение", video: "Приложенное видео" },
+    mediaText: "Текст ниже распознан с изображения или видео (вместе с подписью)",
+    openFile: "Открыть файл",
   },
   dash: {
     hero: "Кейсов найдено",
@@ -206,6 +209,9 @@ const uz: Strings = {
     ownPage:
       "Sotuvchining o'z kanali yoki sahifasiga o'xshaydi (2-modda 9-band). Bu yerda aksiyalar va assortiment haqidagi da'volar reklama hisoblanmaydi. Xorijiy valyutadagi narxlar qoidabuzarlik bo'lib qoladi, xavfli mavzular (dori-darmon, moliya, taqiqlangan tovarlar) esa inspektor tekshiruviga yuboriladi.",
     errors: "Tahlil ogohlantirishlari",
+    media: { image: "Biriktirilgan rasm", video: "Biriktirilgan video" },
+    mediaText: "Quyidagi matn rasm yoki videodan aniqlangan (izoh bilan birga)",
+    openFile: "Faylni ochish",
   },
   dash: {
     hero: "Topilgan ishlar",

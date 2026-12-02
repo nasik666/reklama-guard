@@ -80,12 +80,14 @@ export function QueuePage() {
   }, [q]); // set/params намеренно не в зависимостях: реагируем только на ввод
 
   const cats = useQuery({ queryKey: ["categories"], queryFn: api.categories, staleTime: Infinity });
-  const stats = useQuery({ queryKey: ["stats"], queryFn: api.stats });
+  // очередь и счётчики обновляются сами: жалобы из бота появляются без перезагрузки страницы
+  const stats = useQuery({ queryKey: ["stats"], queryFn: api.stats, refetchInterval: 10_000 });
   const cases = useQuery({
     queryKey: ["cases", state, category, aiStatus, origin, params.get("q") ?? "", limit],
     queryFn: () =>
       api.cases({ state, category, ai_status: aiStatus, origin, q: params.get("q") ?? "", limit, offset: 0 }),
     placeholderData: keepPreviousData,
+    refetchInterval: 10_000,
   });
 
   const count = (t: CaseState | "all") =>
@@ -182,6 +184,11 @@ export function QueuePage() {
                   <StatusBadge status={c.ai_status} />
                   {state === "all" && <StateBadge state={c.state} />}
                   <CategoryChips ids={c.final_categories ?? c.categories} />
+                  {c.media_kind && (
+                    <span className="text-sm" title={s.card.media[c.media_kind]} aria-label={s.card.media[c.media_kind]}>
+                      {c.media_kind === "video" ? "🎬" : "📷"}
+                    </span>
+                  )}
                   {c.origin === "complaint" && (
                     <span className="rounded-md bg-violet-50 px-2 py-0.5 text-xs text-violet-900 ring-1 ring-violet-200">
                       {s.origin.complaint} · {s.common.complaints(c.complaints)}

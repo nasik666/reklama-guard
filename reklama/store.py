@@ -107,6 +107,16 @@ def case_categories(result: AnalysisResult) -> list[str]:
     return [v.category for v in result.violations if v.category not in WEAK_CATEGORIES and v.status != "clean"]
 
 
+VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".mpeg"}
+
+
+def media_kind(photo_path: str | None) -> str | None:
+    """Тип приложенного файла по расширению: image | video | None."""
+    if not photo_path:
+        return None
+    return "video" if Path(photo_path).suffix.lower() in VIDEO_EXT else "image"
+
+
 def priority(risk: float, categories: list[str], views: int | None = 0, complaints: int = 0) -> float:
     """Порядок очереди: уверенность × тяжесть (штраф по ст. 47) + охват + жалобы граждан."""
     fine = max((FINE_BRV.get(c, DEFAULT_FINE_BRV) for c in categories), default=DEFAULT_FINE_BRV)
@@ -267,7 +277,7 @@ class Store:
         with self._conn() as c:
             total = c.execute(f"SELECT COUNT(*) FROM cases c JOIN posts p ON p.id=c.post_id {w}", args).fetchone()[0]
             rows = c.execute(
-                f"SELECT c.*, p.channel, p.url, p.date, p.views, p.source, substr(p.text, 1, 280) AS snippet"
+                f"SELECT c.*, p.channel, p.url, p.date, p.views, p.source, p.photo_path, substr(p.text, 1, 280) AS snippet"
                 f" FROM cases c JOIN posts p ON p.id=c.post_id {w}"
                 f" ORDER BY c.priority DESC, c.id DESC LIMIT ? OFFSET ?", [*args, limit, offset]).fetchall()
         return {"total": total, "items": [self._case_row(r) for r in rows]}
@@ -278,6 +288,8 @@ class Store:
         d["categories"] = json.loads(d["categories"] or "[]")
         d["final_categories"] = json.loads(d["final_categories"]) if d.get("final_categories") else None
         d["category_names"] = {k: BY_ID[k].name_ru for k in d["categories"] if k in BY_ID}
+        if "photo_path" in d:
+            d["media_kind"] = media_kind(d.pop("photo_path"))
         return d
 
     def get_case(self, case_id: int) -> dict | None:
@@ -307,6 +319,7 @@ class Store:
                                                     (case_id,)).fetchall()]
             audit = [dict(x) | {"details": json.loads(x["details"]) if x["details"] else None} for x in c.execute(
                 "SELECT * FROM audit_log WHERE case_id=? ORDER BY id", (case_id,)).fetchall()]
+        post["media_kind"] = media_kind(post.get("photo_path"))
         return {"case": case, "post": post, "analysis": json.loads(a["result_json"]) if a else None,
                 "analysis_meta": {k: a[k] for k in ("stage", "llm_model", "law_version", "created_at")} if a else None,
                 "analyses": analyses, "entities": ents, "same_text": same_text, "warnings": warnings, "audit": audit}

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -25,6 +26,9 @@ from reklama.store import CASE_STATES, Store  # noqa: E402
 from reklama.taxonomy import CATEGORIES, DEFAULT_FINE_BRV, FINE_BRV  # noqa: E402
 
 log = logging.getLogger("reklama.api")
+ROOT = Path(__file__).resolve().parent.parent
+# файлы-доказательства отдаются только из этих папок (путь берётся из базы, но проверяем всё равно)
+MEDIA_DIRS = [ROOT / "data" / "complaints", ROOT / "data" / "tg_photos"]
 state: dict = {}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
@@ -183,6 +187,19 @@ def get_case(case_id: int):
     if card is None:
         raise HTTPException(404, "case not found")
     return card
+
+
+@app.get("/cases/{case_id}/media")
+def case_media(case_id: int):
+    """Приложенная картинка или видео кейса (жалоба из бота, фото из мониторинга)."""
+    card = _store().get_case(case_id)
+    path = (card or {}).get("post", {}).get("photo_path")
+    if not path:
+        raise HTTPException(404, "no media")
+    p = Path(path).resolve()
+    if not any(p.is_relative_to(d.resolve()) for d in MEDIA_DIRS) or not p.is_file():
+        raise HTTPException(404, "no media")
+    return FileResponse(p)
 
 
 class DecisionIn(BaseModel):

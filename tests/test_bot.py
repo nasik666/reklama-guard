@@ -88,3 +88,17 @@ def test_api_down_message(monkeypatch):
     m = msg()
     asyncio.run(bot.process(m, None, "complaint"))
     assert m._wait.edit_text.call_args.args[0] == bot.T["ru"]["api_down"]
+
+
+def test_check_result_offers_escalation_and_escalate_files_complaint(monkeypatch):
+    seen = []
+    monkeypatch.setattr(bot, "http", make_api({"case_id": 9, "merged": False, "status": "violation",
+                                               "categories": ["gambling"]}, seen))
+    m = msg(uid=42)
+    asyncio.run(bot.process(m, None, "check"))
+    kwargs = m._wait.edit_text.call_args.kwargs
+    assert "reply_markup" in kwargs and bot.T["ru"]["check_footer"] in m._wait.edit_text.call_args.args[0]
+    cb = SimpleNamespace(from_user=SimpleNamespace(id=42, language_code="ru"), answer=AsyncMock(), message=None)
+    asyncio.run(bot.escalate(cb, None))
+    assert seen and seen[0]["text"] == m.text           # та же реклама ушла жалобой
+    assert "№9" in m._wait.edit_text.call_args.args[0]
