@@ -134,6 +134,10 @@ python scripts/evaluate.py --data data/test.jsonl --configs rules ml rules+ml fu
 
 Оговорки: на ФАС считается только статус «нарушение», «на проверку» не засчитан; часть нарушений ФАС касается требований, которых нет в ЗРУ-776. Синтетика — того же распределения, что и обучающая, поэтому её цифры оптимистичны. Реальных узбекских постов в оценке пока нет.
 
+**Реальные узбекские посты:** [UzCrawl](https://huggingface.co/datasets/tahrirchi/uz-crawl) (Apache-2.0), 368 тыс. постов 128 Telegram-каналов. `scripts/prepare_uzcrawl.py` отбирает 250 кандидатов в рекламу и 50 случайных постов на разметку по [docs/LABELING.md](docs/LABELING.md).
+
+**Практика регулятора:** `scripts/collect_committee.py` и `scripts/extract_committee_cases.py` собирают и структурируют публикации Комитета — см. [docs/research/committee_practice.md](docs/research/committee_practice.md).
+
 `evaluate.py` сравнивает слои и пишет `reports/eval.md`: per-class P/R/F1, micro/macro-F1 и ad-level P/R (есть ли хоть одно нарушение).
 Ошибки сохраняются в `reports/eval_errors.jsonl` для разбора.
 
