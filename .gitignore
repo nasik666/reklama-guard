@@ -19,3 +19,5 @@ frontend/node_modules/
 frontend/dist/
 data/complaints/
 .playwright-mcp/
+*.db-wal
+*.db-shm

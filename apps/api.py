@@ -230,6 +230,7 @@ def link_detail(kind: Literal["phone", "telegram", "instagram", "domain"], value
 class ComplaintIn(BaseModel):
     text: str = Field("", max_length=10_000)
     url: str | None = Field(None, max_length=500)
+    channel: str | None = Field(None, max_length=100)  # если гражданин переслал пост из канала
     source: str = "complaint"
 
 
@@ -244,10 +245,13 @@ def _complaint_out(r: dict) -> dict:
 def complaint(c: ComplaintIn):
     if not c.text.strip() and not c.url:
         raise HTTPException(400, "text or url required")
-    return _complaint_out(state["monitor"].complaint(c.text or c.url or "", url=c.url, source=c.source))
+    return _complaint_out(state["monitor"].complaint(c.text or c.url or "", url=c.url, source=c.source,
+                                                     channel=c.channel))
 
 
 @app.post("/complaints/image")
-async def complaint_image(file: UploadFile = File(...), text: str = Form(""), url: str | None = Form(None)):
+async def complaint_image(file: UploadFile = File(...), text: str = Form(""), url: str | None = Form(None),
+                          channel: str | None = Form(None), source: str = Form("complaint")):
     data = await _read_image(file)
-    return _complaint_out(state["monitor"].complaint(text, url=url, image=data, image_media_type=file.content_type))
+    return _complaint_out(state["monitor"].complaint(text, url=url, image=data, image_media_type=file.content_type,
+                                                     source=source, channel=channel))

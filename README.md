@@ -89,7 +89,7 @@ uvicorn apps.api:app --reload --port 8000                        # http://localh
 python scripts/monitor.py --input data/raw_telegram.jsonl --limit 500   # посты → SQLite → Haiku → Opus → кейсы
 cd frontend && npm install && npm run dev                       # кабинет инспектора: http://localhost:5173 (нужен запущенный API)
 streamlit run apps/dashboard.py                                  # дашборд (старый, на Streamlit)
-TELEGRAM_BOT_TOKEN=... python apps/bot.py                        # бот (нужен запущенный API)
+TELEGRAM_BOT_TOKEN=... python apps/bot.py                        # бот: /complaint — жалоба → кейс инспектору, /check — самопроверка
 ```
 
 Без ключа или с `REKLAMA_USE_LLM=0` работают только правила и ML.

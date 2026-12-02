@@ -195,3 +195,10 @@ def test_llm_low_confidence_caps_at_review():
     an.llm = _mock_llm("claude-opus-5-5", [LLMViolation("misleading_claims", "Лучший подарок", "сомнительно", [5], 0.4)])
     res = an.analyze("Лучший подарок на Новый год — сертификат в наш спа-салон!")
     assert res.status == "review"
+
+
+def test_api_complaint_keeps_forwarded_channel(client):
+    r = client.post("/complaints", json={"text": "1xBet stavka qiling, bonus 200%!", "channel": "bet_uz",
+                                         "url": "https://t.me/bet_uz/5", "source": "telegram_bot"}).json()
+    card = client.get(f"/cases/{r['case_id']}").json()
+    assert card["post"]["channel"] == "bet_uz" and card["post"]["url"] == "https://t.me/bet_uz/5"

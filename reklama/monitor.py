@@ -102,7 +102,8 @@ class Monitor:
         return analyzer.analyze(post["text"], image=img, image_media_type=mt, source=post.get("source"))
 
     def complaint(self, text: str, url: str | None = None, image: bytes | None = None,
-                  image_media_type: str = "image/jpeg", source: str = "complaint") -> dict:
+                  image_media_type: str = "image/jpeg", source: str = "complaint",
+                  channel: str | None = None) -> dict:
         """Жалоба гражданина: сразу полный разбор. Повторная жалоба на тот же текст склеивается с кейсом."""
         h = text_hash(text) if text.strip() else None
         existing = self.store.find_by_hash(h) if h else None
@@ -118,7 +119,7 @@ class Monitor:
             photo.parent.mkdir(parents=True, exist_ok=True)
             photo.write_bytes(image)
         self.store.add_posts([{"id": post_id, "text": res.text or text or "[изображение без текста]", "url": url,
-                               "source": source, "channel": None, "photo": str(photo) if photo else None}])
+                               "source": source, "channel": channel, "photo": str(photo) if photo else None}])
         aid = self.store.save_analysis(post_id, "full", res)
         # жалоба создаёт кейс, только если система видит признаки; иначе остаётся в базе как пост без кейса
         case_id = (self.store.upsert_case(post_id, aid, res, origin="complaint", complaint=True)
