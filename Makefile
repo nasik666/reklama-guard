@@ -24,6 +24,9 @@ api:
 bot:
 	$(PY) apps/bot.py
 
+sources:  # стартовые 30 каналов мониторинга
+	$(PY) scripts/seed_sources.py
+
 web:
 	cd frontend && npm run dev
 

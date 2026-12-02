@@ -20,6 +20,7 @@
 6. **ТВ** — план в [docs/research/tv_monitoring.md](docs/research/tv_monitoring.md): доля рекламы и громкость по ст. 27 меряются без AI.
 
 Первый вход: `python scripts/create_user.py --username admin --full-name "Начальник" --role chief`.
+Стартовые 30 каналов: `python scripts/seed_sources.py` (список в `data/sources.json`).
 В `.env` нужен `REKLAMA_SERVICE_KEY` (общий секрет API и бота) и, по желанию, `REKLAMA_AI_DAILY_LIMIT` (по умолчанию 150).
 
 ## Архитектура

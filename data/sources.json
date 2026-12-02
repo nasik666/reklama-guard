@@ -1,0 +1,182 @@
+[
+ {
+  "kind": "telegram",
+  "target": "uyjoylar",
+  "title": "UyJoylar.uz (недвижимость)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "hilolbozor",
+  "title": "Hilolbozor.uz (недвижимость)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "uybozorim",
+  "title": "Uy Bozorim (недвижимость)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "namangan_uylari",
+  "title": "Namangan Uylari (недвижимость)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "sirdaryo_uy_bozor",
+  "title": "Sirdaryo Uy Bozor (недвижимость)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "uzum_market",
+  "title": "Uzum Market",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "korzinkauz",
+  "title": "Korzinka",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "anorbank",
+  "title": "Anorbank",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "texnomart",
+  "title": "Texnomart",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "zoodmall_uz",
+  "title": "Zoodmall",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "olx_uzbekistan",
+  "title": "OLX Uzbekistan",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "yandexgo_uz",
+  "title": "Yandex Go Uzbekistan",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "xushnudbek",
+  "title": "Xushnudbek (блогер)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "allaevuzb",
+  "title": "Allaev (блогер)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "chiroylimoliya",
+  "title": "Mufeed Moliya (курсы)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "kunuzofficial",
+  "title": "Kun.uz (новости)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "daryo",
+  "title": "Daryo (новости)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "daryo_uz",
+  "title": "Daryo.uz (лента)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "gazetauz",
+  "title": "Gazeta.uz (новости)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "qalampir",
+  "title": "Qalampir.uz (новости)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "spotuz",
+  "title": "Spot.uz (бизнес)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "uzbekistan24",
+  "title": "O'zbekiston 24 (ТВ-канал)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "zamonuz",
+  "title": "Zamon.uz (новости)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "uzreport",
+  "title": "UZREPORT Futbol (спорт)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "sportuz",
+  "title": "Futbol rasmiy (спорт)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "stadionuz",
+  "title": "Stadion.uz (спорт)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "championatasia",
+  "title": "Championat.asia (спорт)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "ishbor",
+  "title": "Ishbor Toshkent (работа)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "avtoelonuz",
+  "title": "Avtoelon.uz (авто)",
+  "interval_min": 30
+ },
+ {
+  "kind": "telegram",
+  "target": "uybor",
+  "title": "Uybor.uz (недвижимость)",
+  "interval_min": 30
+ }
+]
