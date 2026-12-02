@@ -1,6 +1,8 @@
 """Telegram-бот Reklama Guard: жалоба гражданина или самопроверка рекламы.
 
     TELEGRAM_BOT_TOKEN=...  REKLAMA_API_URL=http://localhost:8000  python apps/bot.py
+    python apps/bot.py --check     # проверить связь: бот -> API и бот -> Telegram, без запуска
+В самом боте: /status — отвечает, видит ли бот сервер проверки.
 
 Режимы:
   /complaint — жалоба: текст, фото или пересланный пост уходит в /complaints, кейс появляется у инспектора.
@@ -178,6 +180,16 @@ async def start(m: Message):
     await m.answer(T[lang_of(m.from_user)]["start"], reply_markup=mode_kb(lang_of(m.from_user)))
 
 
+@dp.message(Command("status"))
+async def cmd_status(m: Message):
+    try:
+        h = (await http.get("/health", timeout=10)).json()
+        await m.answer(f"✅ API {html.escape(API)}: ok · LLM: {h.get('llm_model') or 'выкл'} · "
+                       f"отбор: {h.get('triage_model') or 'выкл'} · ML: {'да' if h.get('ml') else 'нет'}")
+    except httpx.HTTPError as e:
+        await m.answer(f"❌ API {html.escape(API)} недоступен: {html.escape(type(e).__name__)}")
+
+
 @dp.message(Command("complaint"))
 async def cmd_complaint(m: Message):
     modes[m.from_user.id] = "complaint"
@@ -213,15 +225,46 @@ async def on_content(m: Message, bot: Bot):
     await process(m, bot, mode)
 
 
+def make_bot() -> Bot:
+    proxy = os.getenv("TELEGRAM_PROXY") or None
+    return Bot(os.environ["TELEGRAM_BOT_TOKEN"], session=AiohttpSession(proxy=proxy) if proxy else None,
+               default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+
+
+async def check() -> int:
+    """Диагностика связи без запуска бота. Возвращает код выхода: 0 — всё в порядке."""
+    ok = True
+    try:
+        h = (await http.get("/health", timeout=10)).json()
+        print(f"[OK]   API {API}: llm={h.get('llm_model')} triage={h.get('triage_model')} ml={h.get('ml')}")
+    except httpx.HTTPError as e:
+        ok = False
+        print(f"[FAIL] API {API}: {type(e).__name__} — запущен ли uvicorn apps.api:app --port 8000?")
+    if not os.getenv("TELEGRAM_BOT_TOKEN"):
+        print("[FAIL] TELEGRAM_BOT_TOKEN не задан (.env)")
+        return 1
+    bot = make_bot()
+    try:
+        me = await asyncio.wait_for(bot.get_me(), timeout=15)
+        cmds = await bot.get_my_commands()
+        print(f"[OK]   Telegram: @{me.username}, команды: {', '.join('/' + c.command for c in cmds) or '—'}"
+              f"{' (через TELEGRAM_PROXY)' if os.getenv('TELEGRAM_PROXY') else ''}")
+    except Exception as e:
+        ok = False
+        print(f"[FAIL] Telegram Bot API недоступен: {type(e).__name__}. Если сеть блокирует api.telegram.org — "
+              f"включите VPN, смените сеть или задайте TELEGRAM_PROXY")
+    finally:
+        await bot.session.close()
+    return 0 if ok else 1
+
+
 async def main():
     logging.basicConfig(level=logging.INFO)
-    proxy = os.getenv("TELEGRAM_PROXY") or None
-    bot = Bot(os.environ["TELEGRAM_BOT_TOKEN"], session=AiohttpSession(proxy=proxy) if proxy else None,
-              default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    bot = make_bot()
     me = await bot.get_me()
     log.info("bot @%s started, API %s", me.username, API)
     await dp.start_polling(bot)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    sys.exit(asyncio.run(check())) if "--check" in sys.argv else asyncio.run(main())
