@@ -74,7 +74,7 @@ const ru = {
     audit: "Журнал действий",
     notAd: "AI-юрист считает, что это не реклама",
     ownPage:
-      "Похоже на собственный канал или страницу продавца. По ст. 2 п. 9 закон может не применяться к информации об ассортименте, поэтому признаки ограничены статусом «на проверку» — применимость решает инспектор.",
+      "Похоже на собственный канал или страницу продавца (ст. 2 п. 9). Акции и утверждения об ассортименте здесь не считаются рекламой. Цены в валюте остаются нарушением, а рискованные темы (лекарства, финансы, запрещённые товары) — на проверку инспектора.",
     errors: "Предупреждения анализа",
   },
   dash: {
@@ -204,7 +204,7 @@ const uz: Strings = {
     audit: "Harakatlar jurnali",
     notAd: "AI-yurist fikricha, bu reklama emas",
     ownPage:
-      "Sotuvchining o'z kanali yoki sahifasiga o'xshaydi. 2-moddaning 9-bandiga ko'ra qonun assortiment haqidagi ma'lumotga nisbatan qo'llanilmasligi mumkin, shuning uchun belgilar «Tekshirish kerak» maqomi bilan cheklangan — qo'llanilishini inspektor hal qiladi.",
+      "Sotuvchining o'z kanali yoki sahifasiga o'xshaydi (2-modda 9-band). Bu yerda aksiyalar va assortiment haqidagi da'volar reklama hisoblanmaydi. Xorijiy valyutadagi narxlar qoidabuzarlik bo'lib qoladi, xavfli mavzular (dori-darmon, moliya, taqiqlangan tovarlar) esa inspektor tekshiruviga yuboriladi.",
     errors: "Tahlil ogohlantirishlari",
   },
   dash: {

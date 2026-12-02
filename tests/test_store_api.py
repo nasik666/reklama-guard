@@ -214,15 +214,28 @@ def test_law_context_includes_article_2():
     assert "на страницах в социальных сетях" in ctx
 
 
-def test_own_seller_page_caps_at_review_and_channel_reaches_llm():
+def _own_page(violations, text):
     an = Analyzer(ml_path=None, use_llm=False)
     an.llm = MagicMock()
-    an.llm.analyze.return_value = LLMResult(
-        violations=[LLMViolation("misleading_claims", "eng arzon", "превосходная степень", [16], 0.9)],
-        is_ad=True, own_seller_page=True, model="claude-opus-5-5")
-    res = an.analyze("Eng arzon narxlar faqat bizda! Yangi kolleksiya.", source="telegram", channel="moda_shop_uz")
-    assert res.own_seller_page is True and res.status == "review"
+    an.llm.analyze.return_value = LLMResult(violations=violations, is_ad=True, own_seller_page=True, model="opus")
+    return an, an.analyze(text, source="telegram", channel="moda_shop_uz")
+
+
+def test_own_seller_page_promotion_is_not_a_violation_and_channel_reaches_llm():
+    an, res = _own_page([LLMViolation("misleading_claims", "eng arzon", "превосходная степень", [16], 0.9)],
+                        "Eng arzon narxlar faqat bizda! Faqat bugun -70% chegirma!")
+    assert res.own_seller_page is True and res.status == "clean"
+    assert all(v.category != "misleading_claims" for v in res.violations)
     assert an.llm.analyze.call_args.kwargs["channel"] == "moda_shop_uz"
+
+
+def test_own_seller_page_foreign_currency_still_violation_risky_topics_review():
+    _, res = _own_page([LLMViolation("foreign_currency_price", "45 000 $", "цена в валюте", [16], 0.9)],
+                       "Kvartiralar 45 000 $ dan, Chilonzor")
+    assert res.status == "violation"
+    _, res = _own_page([LLMViolation("medical_claims", "batamom xalos", "излечение", [45], 0.9)],
+                       "Bu malham bo'g'im og'rig'idan batamom xalos qiladi")
+    assert res.status == "review"
 
 
 def test_private_classified_not_ad_gets_no_case(store):

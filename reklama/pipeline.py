@@ -12,7 +12,7 @@ from .ml import MLClassifier
 from .normalize import normalize
 from .rules import apply_rules, rule_scores
 from .schema import AnalysisResult, Evidence, Violation
-from .taxonomy import BY_ID, CATEGORY_IDS
+from .taxonomy import BY_ID, CATEGORY_IDS, OWN_PAGE_ALWAYS_APPLIES, OWN_PAGE_NOT_APPLICABLE
 
 log = logging.getLogger("reklama")
 
@@ -167,8 +167,11 @@ class Analyzer:
                     score = min(score, cfg.violation_threshold - 0.01)
             else:
                 score = prior
-            if own_page:  # ст. 2 п. 9: применимость закона к странице самого продавца решает инспектор
-                score = min(score, cfg.violation_threshold - 0.01)
+            if own_page:  # ст. 2 п. 9: собственный канал/страница продавца
+                if cat in OWN_PAGE_NOT_APPLICABLE:
+                    continue  # акции и утверждения об ассортименте на своей странице — не реклама
+                if cat not in OWN_PAGE_ALWAYS_APPLIES:
+                    score = min(score, cfg.violation_threshold - 0.01)  # рискованные темы — решает инспектор
             if cat in WEAK_CATEGORIES:  # слабые сигналы — максимум «на проверку»
                 score = min(score, cfg.violation_threshold - 0.01)
             status = _status(score, cfg)
