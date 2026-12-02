@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .costs import cost_usd
 from .entities import extract_entities
 from .law import law_version
 from .pipeline import WEAK_CATEGORIES
@@ -138,6 +139,11 @@ def case_categories(result: AnalysisResult) -> list[str]:
 
 
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".mpeg"}
+
+
+# «Похоже на рекламу»: рекламные сигналы (adsignals) или предварительная оценка нашла признаки. p — алиас posts
+AD_LIKE = ("p.ad_score>=2 OR EXISTS (SELECT 1 FROM analyses a WHERE a.post_id=p.id AND a.stage IN ('prelim','triage')"
+           " AND a.status IN ('violation','review'))")
 
 
 def media_kind(photo_path: str | None) -> str | None:
@@ -540,9 +546,8 @@ class Store(AccountsMixin):
         with self._conn() as c:
             one = lambda sql: c.execute(sql).fetchone()[0]  # noqa: E731
             return {
-                "found": one("SELECT COUNT(*) FROM posts p LEFT JOIN cases c ON c.post_id=p.id WHERE c.id IS NULL AND"
-                             " (p.ad_score>=2 OR EXISTS (SELECT 1 FROM analyses a WHERE a.post_id=p.id AND a.stage IN"
-                             " ('prelim','triage') AND a.status IN ('violation','review')))"),
+                "found": one(f"SELECT COUNT(*) FROM posts p LEFT JOIN cases c ON c.post_id=p.id WHERE c.id IS NULL"
+                             f" AND ({AD_LIKE})"),
                 "checked": one("SELECT COUNT(*) FROM cases WHERE state='new' AND origin<>'complaint'"),
                 "complaints": one("SELECT COUNT(*) FROM cases WHERE state='new' AND origin='complaint'"),
                 "expert": one("SELECT COUNT(*) FROM cases WHERE state='expert'"),
@@ -684,28 +689,44 @@ class Store(AccountsMixin):
             by_cat = {r[0]: r[1] for r in c.execute(
                 "SELECT j.value, COUNT(*) FROM cases c, json_each(c.categories) j WHERE c.state<>'rejected'"
                 " GROUP BY j.value ORDER BY 2 DESC")}
+            is_ad = f"CASE WHEN c.id IS NOT NULL OR {AD_LIKE} THEN 1 ELSE 0 END"
+            # по каналам: сколько собрано, похоже на рекламу, разобрано AI, ждёт решения, решено
             by_channel = [dict(r) for r in c.execute(
-                "SELECT p.channel, COUNT(DISTINCT p.id) AS posts, COUNT(c.id) AS cases,"
-                " SUM(c.state='confirmed') AS confirmed FROM posts p LEFT JOIN cases c ON c.post_id=p.id"
-                " AND c.state<>'rejected' GROUP BY p.channel ORDER BY cases DESC, posts DESC LIMIT 20")]
+                f"SELECT p.channel, MAX(p.source_id) AS source_id, COUNT(*) AS posts, SUM({is_ad}) AS ad_like,"
+                " COUNT(c.id) AS reviewed, COALESCE(SUM(c.state='new'), 0) AS waiting,"
+                " COALESCE(SUM(c.state IN ('confirmed','rejected','expert')), 0) AS decided,"
+                " COALESCE(SUM(c.state='confirmed'), 0) AS confirmed"
+                " FROM posts p LEFT JOIN cases c ON c.post_id=p.id"
+                " GROUP BY p.channel ORDER BY ad_like DESC, reviewed DESC, posts DESC LIMIT 30")]
             by_day = [dict(r) for r in c.execute(
-                "SELECT substr(COALESCE(p.date, p.collected_at), 1, 10) AS day, COUNT(DISTINCT p.id) AS posts,"
-                " COUNT(c.id) AS cases FROM posts p LEFT JOIN cases c ON c.post_id=p.id AND c.state<>'rejected'"
-                " GROUP BY day ORDER BY day")]
-            decided = one("SELECT COUNT(*) FROM cases WHERE state IN ('confirmed','rejected')")
-            confirmed = by_state.get("confirmed", 0)
-            return {
-                "posts": one("SELECT COUNT(*) FROM posts"),
-                "channels": one("SELECT COUNT(DISTINCT channel) FROM posts"),
-                "analyzed": one("SELECT COUNT(DISTINCT post_id) FROM analyses"),
-                "not_ads": one("SELECT COUNT(DISTINCT post_id) FROM analyses WHERE is_ad=0"),
-                "cases": sum(by_state.values()),
-                "by_state": by_state, "by_ai_status": by_ai, "by_category": by_cat,
-                "by_channel": by_channel, "by_day": by_day,
-                # доля подтверждённых среди решённых — живая precision системы глазами инспектора
-                "inspector_precision": round(confirmed / decided, 3) if decided else None,
-                "decided": decided,
-            }
+                f"SELECT substr(COALESCE(p.date, p.collected_at), 1, 10) AS day, COUNT(*) AS posts, SUM({is_ad}) AS ads,"
+                " COUNT(c.id) AS cases FROM posts p LEFT JOIN cases c ON c.post_id=p.id GROUP BY day ORDER BY day")]
+            untouched = one(f"SELECT COUNT(*) FROM posts p LEFT JOIN cases c ON c.post_id=p.id"
+                            f" WHERE c.id IS NULL AND ({AD_LIKE})")
+            costs = [cost_usd(m, json.loads(u)) for m, u in c.execute(
+                "SELECT llm_model, json_extract(result_json, '$.llm_usage') FROM analyses"
+                " WHERE stage='full' AND json_extract(result_json, '$.llm_usage') IS NOT NULL")]
+            posts = one("SELECT COUNT(*) FROM posts")
+        costs = [x for x in costs if x]
+        cases = sum(by_state.values())
+        confirmed, rejected, expert = (by_state.get(k, 0) for k in ("confirmed", "rejected", "expert"))
+        decided = confirmed + rejected
+        return {
+            "posts": posts,
+            "channels": len({r["channel"] for r in by_channel if r["channel"]}),
+            "cases": cases,
+            # воронка: собрано -> похоже на рекламу -> разобрано AI -> решение инспектора
+            "funnel": {"collected": posts, "ad_like": untouched + cases, "untouched": untouched, "reviewed": cases,
+                       "waiting": by_state.get("new", 0), "decided": decided + expert,
+                       "confirmed": confirmed, "rejected": rejected, "expert": expert},
+            "ai_cost": {"measured": len(costs), "avg_usd": round(sum(costs) / len(costs), 4) if costs else None,
+                        "total_usd": round(sum(costs), 2)},
+            "by_state": by_state, "by_ai_status": by_ai, "by_category": by_cat,
+            "by_channel": by_channel, "by_day": by_day,
+            # доля подтверждённых среди решённых — живая precision системы глазами инспектора
+            "inspector_precision": round(confirmed / decided, 3) if decided else None,
+            "decided": decided,
+        }
 
     def top_links(self, min_channels: int = 2, limit: int = 30) -> list[dict]:
         """«Связи нарушителей»: контакт (телефон, @бот, сайт) из рекламы в нескольких каналах — скорее всего, один

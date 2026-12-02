@@ -114,9 +114,10 @@ class Analyzer:
                 errors["video"] = f"{type(e).__name__}: {e}"
 
         # OCR для изображений: текст нужен правилам и ML
+        ocr_usage: dict[str, int] = {}
         if image and llm_on:
             try:
-                ocr = self.llm.transcribe_image(image, image_media_type)
+                ocr = self.llm.transcribe_image(image, image_media_type, usage_out=ocr_usage)
                 text = f"{text}\n{ocr}".strip() if ocr else text
                 image_analyzed = image_analyzed or bool(ocr)
             except Exception as e:
@@ -157,6 +158,8 @@ class Analyzer:
                 sensitive = getattr(res, "sensitive", None)
                 llm_model = getattr(res, "model", "") or None
                 llm_usage = dict(getattr(res, "usage", None) or {})
+                for k, v in ocr_usage.items():  # OCR — отдельный вызов той же модели, входит в стоимость разбора
+                    llm_usage[k] = llm_usage.get(k, 0) + v
                 for v in res.violations:
                     if _find(v.quote, nt.original) is None and _find(v.quote, nt.text) is None and not image and not frames:
                         v.confidence *= 0.7  # цитата не найдена дословно — снижаем доверие

@@ -278,3 +278,30 @@ def test_video_download_failure_does_not_block_review(tmp_path):
     cid = Monitor(store, an, an, video_fetcher=cr.fetch_video).review("tg-ch-5", "test", daily_limit=10)
     post = store.get_case(cid)["post"]
     assert post["media_kind"] is None and not post["has_video"]            # видео нет, текст всё равно разобран
+
+
+def test_dashboard_funnel_and_ai_cost(app_env):
+    """Воронка: собрано -> похоже на рекламу -> разобрано AI -> решение; стоимость разбора по сохранённым токенам."""
+    from reklama.costs import cost_usd
+
+    boss, worker, _, state = app_env
+    boss.post("/posts", json=POSTS)
+    full = state["analyzer"]
+    full.llm = MagicMock(model="claude-opus-5-5")
+    full.llm.analyze.return_value = LLMResult(
+        violations=[LLMViolation("gambling", "stavka", "ставки", [46], 0.9)], is_ad=True, model="claude-opus-5-5",
+        usage={"input": 2000, "output": 1000, "cache_read": 18000, "cache_write": 0})
+    try:
+        cid = worker.post("/feed/p1/open").json()["case_id"]
+    finally:
+        full.llm = None
+    worker.post(f"/cases/{cid}/decision", json={"action": "confirm"})
+    st = worker.get("/stats").json()
+    f = st["funnel"]
+    assert f["collected"] == 3 and f["ad_like"] == 2 and f["untouched"] == 1      # погода не похожа на рекламу
+    assert f["reviewed"] == 1 and f["decided"] == 1 and f["confirmed"] == 1 and f["waiting"] == 0
+    assert st["ai_cost"]["measured"] == 1 and st["ai_cost"]["avg_usd"] == round(cost_usd("claude-opus-5-5", {
+        "input": 2000, "output": 1000, "cache_read": 18000}), 4)
+    assert abs(cost_usd("claude-opus-5-5", {"input": 1_000_000}) - 4.0) < 1e-9 and cost_usd("unknown", {"input": 1}) is None
+    ch = {r["channel"]: r for r in st["by_channel"]}
+    assert ch["ch_a"]["ad_like"] == 1 and ch["ch_a"]["decided"] == 1 and ch["ch_b"]["waiting"] == 0

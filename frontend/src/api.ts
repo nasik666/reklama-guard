@@ -134,19 +134,45 @@ export interface Category {
   fine_brv: number;
 }
 
+export interface Funnel {
+  collected: number;
+  ad_like: number;
+  untouched: number; // похоже на рекламу, AI ещё не смотрел
+  reviewed: number; // разобрано AI-юристом (= кейсы)
+  waiting: number; // ждут решения инспектора
+  decided: number; // подтверждено + отклонено + на экспертизе
+  confirmed: number;
+  rejected: number;
+  expert: number;
+}
+
+export interface ChannelStat {
+  channel: string | null;
+  source_id: number | null;
+  posts: number;
+  ad_like: number;
+  reviewed: number;
+  waiting: number;
+  decided: number;
+  confirmed: number;
+}
+
 export interface Stats {
   posts: number;
   channels: number;
-  analyzed: number;
-  not_ads: number;
   cases: number;
+  funnel: Funnel;
+  ai_cost: { measured: number; avg_usd: number | null; total_usd: number };
   by_state: Partial<Record<CaseState, number>>;
   by_ai_status: Partial<Record<"violation" | "review", number>>;
   by_category: Record<string, number>;
-  by_channel: { channel: string | null; posts: number; cases: number; confirmed: number | null }[];
-  by_day: { day: string; posts: number; cases: number }[];
+  by_channel: ChannelStat[];
+  by_day: { day: string; posts: number; ads: number; cases: number }[];
   inspector_precision: number | null;
   decided: number;
+  sources: number;
+  ai_used_today: number;
+  ai_daily_limit: number;
 }
 
 export interface LinkRow {

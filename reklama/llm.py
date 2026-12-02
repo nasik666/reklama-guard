@@ -208,8 +208,9 @@ class LLMAnalyzer:
                          sensitive=data.get("sensitive_content"),
                          model=self.model)
 
-    def transcribe_image(self, image: bytes, media_type: str = "image/jpeg") -> str:
-        """OCR: дословно извлечь весь текст с рекламного изображения (баннер, скриншот, сторис)."""
+    def transcribe_image(self, image: bytes, media_type: str = "image/jpeg", usage_out: dict | None = None) -> str:
+        """OCR: дословно извлечь весь текст с рекламного изображения (баннер, скриншот, сторис).
+        usage_out получает токены вызова — чтобы стоимость разбора учитывала и OCR."""
         resp = self._create(
             max_tokens=4000,
             output_config={"effort": "low"},
@@ -220,6 +221,12 @@ class LLMAnalyzer:
                                          "сохраняя язык и письмо оригинала. Без комментариев. Если текста нет — верни пустую строку."},
             ]}],
         )
+        if usage_out is not None:
+            u = resp.usage
+            for k, v in (("input", u.input_tokens), ("output", u.output_tokens),
+                         ("cache_read", getattr(u, "cache_read_input_tokens", 0) or 0),
+                         ("cache_write", getattr(u, "cache_creation_input_tokens", 0) or 0)):
+                usage_out[k] = usage_out.get(k, 0) + v
         if resp.stop_reason == "refusal":
             return ""
         return "\n".join(b.text for b in resp.content if b.type == "text").strip()
