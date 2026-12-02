@@ -92,6 +92,7 @@ class Analyzer:
         image_media_type: str = "image/jpeg",
         source: str | None = None,
         use_llm: bool | None = None,
+        channel: str | None = None,
     ) -> AnalysisResult:
         t0 = time.time()
         errors: dict[str, str] = {}
@@ -127,14 +128,17 @@ class Analyzer:
         llm_viols = []
         summary = None
         is_ad = None
+        own_page = None
         llm_model = None
         if llm_on and (nt.original or image):
             hints = sorted({f"{h.category}: «{h.quote}» ({h.note})" if h.quote else f"{h.category}: {h.note}" for h in hits})
             hints += [f"{c}: ML p={p:.2f}" for c, p in m_scores.items() if p >= 0.5]
             try:
-                res = self.llm.analyze(nt.original, image=image, image_media_type=image_media_type, hints=hints, source=source)
+                res = self.llm.analyze(nt.original, image=image, image_media_type=image_media_type, hints=hints,
+                                       source=source, channel=channel)
                 summary = res.summary
                 is_ad = res.is_ad
+                own_page = getattr(res, "own_seller_page", None)
                 llm_model = getattr(res, "model", "") or None
                 for v in res.violations:
                     if _find(v.quote, nt.original) is None and _find(v.quote, nt.text) is None and not image:
@@ -163,6 +167,8 @@ class Analyzer:
                     score = min(score, cfg.violation_threshold - 0.01)
             else:
                 score = prior
+            if own_page:  # ст. 2 п. 9: применимость закона к странице самого продавца решает инспектор
+                score = min(score, cfg.violation_threshold - 0.01)
             if cat in WEAK_CATEGORIES:  # слабые сигналы — максимум «на проверку»
                 score = min(score, cfg.violation_threshold - 0.01)
             status = _status(score, cfg)
@@ -209,6 +215,6 @@ class Analyzer:
         return AnalysisResult(
             text=nt.original, normalized_text=nt.text, lang=nt.lang, status=status,
             risk_score=round(risk, 3), violations=violations, summary=summary, layers_used=layers_used,
-            errors=errors, latency_ms=int((time.time() - t0) * 1000), is_ad=is_ad,
+            errors=errors, latency_ms=int((time.time() - t0) * 1000), is_ad=is_ad, own_seller_page=own_page,
             llm_model=llm_model,
         )

@@ -202,3 +202,34 @@ def test_api_complaint_keeps_forwarded_channel(client):
                                          "url": "https://t.me/bet_uz/5", "source": "telegram_bot"}).json()
     card = client.get(f"/cases/{r['case_id']}").json()
     assert card["post"]["channel"] == "bet_uz" and card["post"]["url"] == "https://t.me/bet_uz/5"
+
+
+# ---------- ст. 2: сфера действия закона ----------
+def test_law_context_includes_article_2():
+    from reklama.law import format_articles
+    from reklama.taxonomy import LLM_CONTEXT_ARTICLES
+    assert 2 in LLM_CONTEXT_ARTICLES
+    ctx = format_articles(LLM_CONTEXT_ARTICLES)
+    assert "объявления физических или юридических лиц, не связанных с осуществлением предпринимательской" in ctx
+    assert "на страницах в социальных сетях" in ctx
+
+
+def test_own_seller_page_caps_at_review_and_channel_reaches_llm():
+    an = Analyzer(ml_path=None, use_llm=False)
+    an.llm = MagicMock()
+    an.llm.analyze.return_value = LLMResult(
+        violations=[LLMViolation("misleading_claims", "eng arzon", "превосходная степень", [16], 0.9)],
+        is_ad=True, own_seller_page=True, model="claude-opus-5-5")
+    res = an.analyze("Eng arzon narxlar faqat bizda! Yangi kolleksiya.", source="telegram", channel="moda_shop_uz")
+    assert res.own_seller_page is True and res.status == "review"
+    assert an.llm.analyze.call_args.kwargs["channel"] == "moda_shop_uz"
+
+
+def test_private_classified_not_ad_gets_no_case(store):
+    triage = Analyzer(ml_path=None, use_llm=False)
+    full = Analyzer(ml_path=None, use_llm=False)
+    triage.llm = _mock_llm("claude-haiku-5-5", [], is_ad=False)   # ст. 2 п. 5 — частное объявление
+    full.llm = _mock_llm("claude-opus-5-5", [])
+    store.add_posts([{"id": "olx1", "channel": None, "text": "Продаю свой Cobalt 2019, 9 500 $, торг. Звоните."}])
+    Monitor(store, triage, full).run(limit=10)
+    assert all(c["post_id"] != "olx1" for c in store.list_cases(state=None)["items"])

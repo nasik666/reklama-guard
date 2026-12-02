@@ -73,6 +73,8 @@ const ru = {
     sameText: "Тот же текст в других каналах",
     audit: "Журнал действий",
     notAd: "AI-юрист считает, что это не реклама",
+    ownPage:
+      "Похоже на собственный канал или страницу продавца. По ст. 2 п. 9 закон может не применяться к информации об ассортименте, поэтому признаки ограничены статусом «на проверку» — применимость решает инспектор.",
     errors: "Предупреждения анализа",
   },
   dash: {
@@ -201,6 +203,8 @@ const uz: Strings = {
     sameText: "Boshqa kanallardagi xuddi shu matn",
     audit: "Harakatlar jurnali",
     notAd: "AI-yurist fikricha, bu reklama emas",
+    ownPage:
+      "Sotuvchining o'z kanali yoki sahifasiga o'xshaydi. 2-moddaning 9-bandiga ko'ra qonun assortiment haqidagi ma'lumotga nisbatan qo'llanilmasligi mumkin, shuning uchun belgilar «Tekshirish kerak» maqomi bilan cheklangan — qo'llanilishini inspektor hal qiladi.",
     errors: "Tahlil ogohlantirishlari",
   },
   dash: {

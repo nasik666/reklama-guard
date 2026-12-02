@@ -40,6 +40,7 @@ class AnalysisResult(BaseModel):
     errors: dict[str, str] = Field(default_factory=dict)
     latency_ms: int = 0
     is_ad: bool | None = None       # мнение LLM: реклама ли это вообще (None — LLM не запускалась)
+    own_seller_page: bool | None = None  # ст. 2 п. 9: собственная страница продавца — серая зона, максимум «на проверку»
     llm_model: str | None = None
 
 

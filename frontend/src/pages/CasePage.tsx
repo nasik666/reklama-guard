@@ -238,6 +238,9 @@ export function CasePage() {
           {analysis?.summary && (
             <Card title={s.card.aiVerdict}>
               {analysis.is_ad === false && <p className="mb-2 text-sm font-medium">{s.card.notAd}</p>}
+              {analysis.own_seller_page && (
+                <p className="mb-2 rounded-lg bg-warn-bg px-3 py-2 text-sm">▲ {s.card.ownPage}</p>
+              )}
               <p className="text-[15px]">{analysis.summary}</p>
             </Card>
           )}

@@ -261,7 +261,13 @@ async def check() -> int:
 async def main():
     logging.basicConfig(level=logging.INFO)
     bot = make_bot()
-    me = await bot.get_me()
+    while True:  # сеть может блокировать Telegram с перебоями: ждём связь, а не падаем
+        try:
+            me = await asyncio.wait_for(bot.get_me(), timeout=20)
+            break
+        except Exception as e:
+            log.warning("Telegram Bot API недоступен (%s), повтор через 10 с", type(e).__name__)
+            await asyncio.sleep(10)
     log.info("bot @%s started, API %s", me.username, API)
     await dp.start_polling(bot)
 

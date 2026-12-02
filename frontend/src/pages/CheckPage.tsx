@@ -82,6 +82,7 @@ export function CheckPage() {
                 </span>
               }
             >
+              {res.own_seller_page && <p className="mb-3 rounded-lg bg-warn-bg px-3 py-2 text-sm">▲ {s.card.ownPage}</p>}
               {res.summary && <p className="mb-3 text-[15px]">{res.summary}</p>}
               <HighlightedText text={res.text} result={res} />
             </Card>

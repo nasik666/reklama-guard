@@ -99,7 +99,8 @@ class Monitor:
     @staticmethod
     def _run_static(analyzer: Analyzer, post: dict) -> AnalysisResult:
         img, mt = _image(post)
-        return analyzer.analyze(post["text"], image=img, image_media_type=mt, source=post.get("source"))
+        return analyzer.analyze(post["text"], image=img, image_media_type=mt, source=post.get("source"),
+                                channel=post.get("channel"))
 
     def complaint(self, text: str, url: str | None = None, image: bytes | None = None,
                   image_media_type: str = "image/jpeg", source: str = "complaint",
@@ -111,7 +112,7 @@ class Monitor:
             self.store.add_complaint(existing["case_id"], url=url)
             return {"case_id": existing["case_id"], "merged": True, "result": None}
         post_id = f"cmp-{uuid.uuid4().hex[:12]}"
-        res = self.full.analyze(text, image=image, image_media_type=image_media_type, source=source)
+        res = self.full.analyze(text, image=image, image_media_type=image_media_type, source=source, channel=channel)
         photo = None
         if image:  # оригинал как доказательство: пост могут удалить, а файл останется
             ext = mimetypes.guess_extension(image_media_type) or ".jpg"

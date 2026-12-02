@@ -36,6 +36,7 @@ export interface AnalysisResult {
   errors: Record<string, string>;
   latency_ms: number;
   is_ad: boolean | null;
+  own_seller_page: boolean | null;
   llm_model: string | null;
 }
 
