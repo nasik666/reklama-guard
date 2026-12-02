@@ -21,3 +21,4 @@ data/complaints/
 .playwright-mcp/
 *.db-wal
 *.db-shm
+data/external/

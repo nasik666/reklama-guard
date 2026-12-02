@@ -119,6 +119,15 @@ python scripts/train.py --data data/seed.jsonl data/synthetic.jsonl --val 0
 python scripts/evaluate.py --data data/test.jsonl --configs rules ml rules+ml full --limit 100
 ```
 
+**Реальные нарушения из решений ФАС России** (по правилам хакатона можно любые данные): [датасет slm-ct/fas_ad_practice_dataset](https://huggingface.co/datasets/slm-ct/fas_ad_practice_dataset), 10 888 дел, лицензия CC BY-NC-SA 4.0 (только некоммерческое использование, для пилота нужна лицензия автора). `scripts/import_fas.py` переводит теги и статьи 38-ФЗ в нашу таксономию: 4 493 содержательных нарушения на русском, train 3 595 / test 898. Данные лежат в `data/external/` и в git не попадают.
+
+| Слой на отложенных 898 нарушениях ФАС | Доля найденных объявлений |
+|---|---|
+| правила | 0.27 |
+| ML, обученный на seed + ФАС | 0.86 |
+
+Это только полнота: чистой рекламы в данных ФАС почти нет, поэтому долю ложных срабатываний они не показывают. Рабочая модель пока обучена только на seed.
+
 `evaluate.py` сравнивает слои и пишет `reports/eval.md`: per-class P/R/F1, micro/macro-F1 и ad-level P/R (есть ли хоть одно нарушение).
 Ошибки сохраняются в `reports/eval_errors.jsonl` для разбора.
 
