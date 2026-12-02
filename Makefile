@@ -24,6 +24,9 @@ api:
 bot:
 	$(PY) apps/bot.py
 
+web:
+	cd frontend && npm run dev
+
 dashboard:
 	streamlit run apps/dashboard.py
 

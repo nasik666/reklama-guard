@@ -87,6 +87,7 @@ python -m pytest -q                                              # 125 тест�
 
 uvicorn apps.api:app --reload --port 8000                        # http://localhost:8000/docs
 python scripts/monitor.py --input data/raw_telegram.jsonl --limit 500   # посты → SQLite → Haiku → Opus → кейсы
+cd frontend && npm install && npm run dev                       # кабинет инспектора: http://localhost:5173 (нужен запущенный API)
 streamlit run apps/dashboard.py                                  # дашборд (старый, на Streamlit)
 TELEGRAM_BOT_TOKEN=... python apps/bot.py                        # бот (нужен запущенный API)
 ```
@@ -185,6 +186,7 @@ python scripts/evaluate.py --data data/test.jsonl --configs rules ml rules+ml fu
 ```
 reklama/   taxonomy · normalize · rules · ml · llm · law · pipeline · schema · data · entities · store · monitor · warning
 apps/      api (FastAPI) · bot (aiogram) · dashboard · labeler (Streamlit) · format
+frontend/  React + Vite: очередь кейсов · карточка · аналитика · связи · самопроверка (RU / UZ / ЎЗ)
 scripts/   build_law · train · evaluate · gen_synthetic · collect_telegram · monitor
 docs/      ARCHITECTURE · API · ROADMAP
 law/       zru776_ru.json — 53 статьи ЗРУ-776 (lex.uz, обновить: python scripts/build_law.py)
