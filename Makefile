@@ -12,9 +12,6 @@ train:  # рабочая модель: seed + ФАС (data/external, см. scrip
 synthetic:
 	$(PY) scripts/gen_synthetic.py --per-cell 8 --out data/synthetic.jsonl
 
-monitor:
-	$(PY) scripts/monitor.py --input $(wildcard data/raw_telegram.jsonl) --limit 500
-
 eval:
 	$(PY) scripts/evaluate.py --data data/seed.jsonl --configs rules ml rules+ml
 
@@ -30,8 +27,8 @@ sources:  # стартовые 30 каналов мониторинга
 web:
 	cd frontend && npm run dev
 
-dashboard:
-	streamlit run apps/dashboard.py
+web-lan:  # сайт для команды в локальной сети: http://<IP ноутбука>:5173
+	cd frontend && npm run dev -- --host
 
 test:
 	$(PY) -m pytest -q

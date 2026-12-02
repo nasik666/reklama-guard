@@ -257,8 +257,8 @@ class AccountsMixin:
         if not token:
             return None
         with self._conn() as c:
-            row = c.execute(f"SELECT u.id, u.username, u.full_name, u.role, u.active, u.created_at, s.expires_at"
-                            f" FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
+            row = c.execute("SELECT u.id, u.username, u.full_name, u.role, u.active, u.created_at, s.expires_at"
+                            " FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
                             (_token_hash(token),)).fetchone()
         if row is None or not row["active"] or row["expires_at"] < _now():
             return None
@@ -389,7 +389,7 @@ class Store(AccountsMixin):
 
     # ---------- посты ----------
     def add_posts(self, rows: list[dict]) -> int:
-        """Добавить посты (формат collect_telegram.py). Уже существующие id пропускаются. Возвращает число новых.
+        """Добавить посты (id, text, channel, url, date, views, photo, ...). Уже существующие id пропускаются. Возвращает число новых.
         Новый пост, похожий на уже собранный, получает dup_of — id первого поста этой рекламы."""
         added = 0
         new: list[tuple[str, str]] = []

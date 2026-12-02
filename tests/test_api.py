@@ -157,11 +157,11 @@ def test_sources_crud_by_chief(app_env):
 # ---------- сборщик ----------
 TG_HTML = """<html><head><meta property="og:title" content="UyJoylar.uz"></head><body>
 <div class="tgme_widget_message text_not_supported_wrap js-widget_message" data-post="uyjoylar/101">
- <a class="tgme_widget_message_photo_wrap" style="width:400px;background-image:url('https://cdn.example/p101.jpg')"></a>
+ <a class="tgme_widget_message_photo_wrap" style="width:400px;background-image:url('https://cdn4.telesco.pe/p101.jpg')"></a>
  <div class="tgme_widget_message_text js-message_text">Kvartira 62 000 $ dan<br/>Chilonzor, +998 90 111 22 33</div>
  <span class="tgme_widget_message_views">50.3K</span><time datetime="2026-12-01T10:00:00+00:00"></time></div>
 <div class="tgme_widget_message js-widget_message" data-post="uyjoylar/102">
- <video src="https://cdn.example/v102.mp4"></video>
+ <video src="https://cdn4.telesco.pe/v102.mp4"></video>
  <div class="tgme_widget_message_text">Yangi uylar, narxi 800 mln so'm</div><time datetime="2026-12-02T10:00:00+00:00"></time></div>
 </body></html>"""
 
@@ -169,8 +169,8 @@ TG_HTML = """<html><head><meta property="og:title" content="UyJoylar.uz"></head>
 def test_parse_telegram_page():
     title, posts = parse_page(TG_HTML)
     assert title == "UyJoylar.uz" and [p["id"] for p in posts] == [101, 102]
-    assert posts[0]["photo"] == "https://cdn.example/p101.jpg" and posts[0]["views"] == 50300
-    assert "\n" in posts[0]["text"] and posts[1]["video"] == "https://cdn.example/v102.mp4"
+    assert posts[0]["photo"] == "https://cdn4.telesco.pe/p101.jpg" and posts[0]["views"] == 50300
+    assert "\n" in posts[0]["text"] and posts[1]["video"] == "https://cdn4.telesco.pe/v102.mp4"
     assert parse_views("1.2M") == 1_200_000 and parse_views("abc") is None
 
 
@@ -242,7 +242,7 @@ def test_video_downloaded_on_open_with_fresh_link(tmp_path, monkeypatch):
     an = Analyzer(ml_path=None, use_llm=False)
     cr = Crawler(store, an, media_dir=tmp_path / "media", client=httpx.Client(transport=httpx.MockTransport(handler)))
     store.add_posts([{"id": "tg-uyjoylar-102", "channel": "uyjoylar", "source": "telegram", "text": "Yangi video",
-                      "media_url": "https://cdn.example/old.mp4"}])
+                      "media_url": "https://cdn4.telesco.pe/old.mp4"}])
     cid = Monitor(store, an, an, video_fetcher=cr.fetch_video).review("tg-uyjoylar-102", "test", daily_limit=10)
     assert any("before=103" in u for u in seen)                            # свежая ссылка взята со страницы канала
     card = store.get_case(cid)
@@ -260,9 +260,9 @@ def test_crawler_prefetches_videos_of_ad_like_posts(tmp_path):
     store = Store(tmp_path / "pf.db")
     cr = Crawler(store, Analyzer(ml_path=None, use_llm=False), media_dir=tmp_path / "media",
                  client=httpx.Client(transport=httpx.MockTransport(handler)))
-    store.add_posts([{"id": "tg-a-1", "channel": "a", "text": "ad", "ad_score": 4, "media_url": "https://cdn.example/ok.mp4"},
-                     {"id": "tg-a-2", "channel": "a", "text": "ad", "ad_score": 3, "media_url": "https://cdn.example/gone.mp4"},
-                     {"id": "tg-a-3", "channel": "a", "text": "news", "ad_score": 0, "media_url": "https://cdn.example/ok.mp4"}])
+    store.add_posts([{"id": "tg-a-1", "channel": "a", "text": "ad", "ad_score": 4, "media_url": "https://cdn4.telesco.pe/ok.mp4"},
+                     {"id": "tg-a-2", "channel": "a", "text": "ad", "ad_score": 3, "media_url": "https://cdn4.telesco.pe/gone.mp4"},
+                     {"id": "tg-a-3", "channel": "a", "text": "news", "ad_score": 0, "media_url": "https://cdn4.telesco.pe/ok.mp4"}])
     assert cr.prefetch_videos(limit=5) == 1
     assert store.get_post("tg-a-1")["video_path"] and store.get_post("tg-a-3")["video_path"] is None  # не реклама — не качаем
     assert cr.prefetch_videos(limit=5) == 0 and "tg-a-2" in cr._video_failed                            # битое не повторяем
@@ -274,7 +274,7 @@ def test_video_download_failure_does_not_block_review(tmp_path):
     cr = Crawler(store, an, media_dir=tmp_path / "media",
                  client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404))))
     store.add_posts([{"id": "tg-ch-5", "channel": "ch", "source": "telegram", "text": "Narxi 100 $",
-                      "media_url": "https://cdn.example/gone.mp4"}])
+                      "media_url": "https://cdn4.telesco.pe/gone.mp4"}])
     cid = Monitor(store, an, an, video_fetcher=cr.fetch_video).review("tg-ch-5", "test", daily_limit=10)
     post = store.get_case(cid)["post"]
     assert post["media_kind"] is None and not post["has_video"]            # видео нет, текст всё равно разобран
@@ -346,3 +346,46 @@ def test_copies_marked_in_feed_and_post_view_without_ai(app_env):
     assert [x["post_id"] for x in v["copy_posts"]] == ["a1"] and v["copy_posts"][0]["case_id"] == cid
     assert worker.get("/posts/b1/media").status_code == 404 and worker.get("/posts/nope").status_code == 404
     assert any(x["post_id"] == "b1" for x in worker.get(f"/cases/{cid}").json()["same_text"])
+
+
+def test_media_only_from_telegram_cdn_over_https(tmp_path):
+    """Ссылки на медиа приходят из HTML канала: сервер не должен ходить по чужим адресам (SSRF)."""
+    from reklama.crawler import media_url_allowed
+    assert media_url_allowed("https://cdn4.telesco.pe/file/x.mp4")
+    for bad in ("http://cdn4.telesco.pe/x.mp4", "https://169.254.169.254/latest", "https://localhost:8000/users",
+                "https://telesco.pe.evil.com/x", "file:///etc/passwd", "", None):
+        assert not media_url_allowed(bad), bad
+    seen = []
+    cr = Crawler(Store(tmp_path / "s.db"), Analyzer(ml_path=None, use_llm=False), media_dir=tmp_path / "m",
+                 client=httpx.Client(transport=httpx.MockTransport(lambda r: seen.append(str(r.url)) or httpx.Response(200))))
+    assert cr._download_video("https://10.0.0.1/admin") is None and cr._download_photo("http://evil.example/a.jpg", "x") is None
+    assert seen == []                                                       # запрос даже не отправлен
+
+
+def test_concurrent_open_runs_ai_once(tmp_path):
+    """Два инспектора одновременно нажали «Проверить AI» на одном посте: один разбор, один кейс, без ошибки."""
+    import threading
+    import time as _t
+    store = Store(tmp_path / "c.db")
+    store.add_posts([{"id": "p1", "channel": "ch", "text": POSTS[0]["text"]}])
+    an = Analyzer(ml_path=None, use_llm=False)
+    calls = []
+    real = an.analyze
+
+    def slow(*a, **k):
+        calls.append(1)
+        _t.sleep(0.3)
+        return real(*a, **k)
+    an.analyze = slow
+    mon = Monitor(store, an, an)
+    out, errs = [], []
+
+    def go():
+        try:
+            out.append(mon.review("p1", "x", daily_limit=10))
+        except Exception as e:  # noqa: BLE001
+            errs.append(e)
+    ts = [threading.Thread(target=go) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert errs == [] and len(set(out)) == 1 and len(calls) == 1

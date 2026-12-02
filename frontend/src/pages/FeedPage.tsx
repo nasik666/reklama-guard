@@ -65,14 +65,12 @@ function Row({ item, onOpen, opening }: { item: FeedItem; onOpen: (id: string) =
         </div>
         {(item.dup_case || item.contact_case || item.copies > 0) && (
           <div className="flex flex-wrap items-center gap-2">
-            <DupBadges item={item} links={!checked} />
+            <DupBadges item={item} links />
           </div>
         )}
-        {checked ? (
-          <p className="line-clamp-2 text-sm">{item.snippet}</p>
-        ) : (
-          <Link to={postUrl} className="line-clamp-2 block text-sm hover:underline">{item.snippet}</Link>
-        )}
+        <Link to={checked ? `/cases/${item.case_id}` : postUrl} className="line-clamp-2 block text-sm hover:underline">
+          {item.snippet}
+        </Link>
         <p className="text-xs text-ink-2">
           {fmtDate(item.date ?? item.collected_at)}
           {item.views ? ` · ${s.common.views(item.views)}` : ""}
@@ -80,8 +78,7 @@ function Row({ item, onOpen, opening }: { item: FeedItem; onOpen: (id: string) =
           {item.url && (
             <>
               {" · "}
-              <a href={item.url} target="_blank" rel="noreferrer noopener" className="text-brand-800 hover:underline"
-                onClick={(e) => e.stopPropagation()}>
+              <a href={item.url} target="_blank" rel="noreferrer noopener" className="text-brand-800 hover:underline">
                 {s.common.openOriginal} ↗
               </a>
             </>
@@ -94,6 +91,11 @@ function Row({ item, onOpen, opening }: { item: FeedItem; onOpen: (id: string) =
             {s.common.risk}
             <div className="text-base font-semibold text-ink">{Math.round((risk ?? 0) * 100)}%</div>
           </div>
+        )}
+        {checked && (
+          <Link to={`/cases/${item.case_id}`} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
+            {s.feed.open}
+          </Link>
         )}
         {!checked && (
           <div className="flex flex-col items-end gap-1.5">
@@ -109,13 +111,8 @@ function Row({ item, onOpen, opening }: { item: FeedItem; onOpen: (id: string) =
       </div>
     </>
   );
-  return checked ? (
-    <Link to={`/cases/${item.case_id}`} className="flex gap-4 rounded-xl border border-line bg-white p-4 hover:border-brand-500">
-      {body}
-    </Link>
-  ) : (
-    <div className="flex gap-4 rounded-xl border border-line bg-white p-4">{body}</div>
-  );
+  // строка — не ссылка целиком: внутри есть свои ссылки (оригинал, кейс-копия), а <a> в <a> — недопустимый HTML
+  return <div className="flex gap-4 rounded-xl border border-line bg-white p-4 hover:border-brand-500">{body}</div>;
 }
 
 export function FeedPage() {

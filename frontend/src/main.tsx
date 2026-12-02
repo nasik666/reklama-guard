@@ -30,9 +30,10 @@ const queryClient: QueryClient = new QueryClient({
 function NotFound() {
   const s = useStrings();
   return (
-    <Link to="/" className="text-brand-800 hover:underline">
-      {s.common.back}
-    </Link>
+    <div className="space-y-3 py-10 text-center">
+      <p className="text-lg font-semibold">{s.common.notFound}</p>
+      <Link to="/" className="text-brand-800 hover:underline">{s.common.back}</Link>
+    </div>
   );
 }
 

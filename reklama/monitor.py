@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
@@ -65,6 +66,8 @@ class Monitor:
                  video_fetcher: Callable[[dict], str | None] | None = None):
         self.store, self.triage, self.full, self.workers = store, triage, full, workers
         self.video_fetcher = video_fetcher  # Crawler.fetch_video: видео поста скачивается при открытии
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
 
     def run(self, limit: int = 100, full_limit: int | None = None) -> RunReport:
         """Обработать до `limit` новых постов. full_limit ограничивает число дорогих полных разборов."""
@@ -99,6 +102,14 @@ class Monitor:
         """Инспектор нажал «Проверить AI-юристом»: AI-юрист проверяет пост сейчас (если ещё не проверял), появляется
         кейс. force — перепроверить уже разобранный пост (решение инспектора сохраняется). Дневной лимит разборов
         защищает бюджет LLM. Возвращает id кейса."""
+        with self._post_lock(post_id):  # двойной клик / два инспектора: второй ждёт и получает тот же кейс
+            return self._review(post_id, actor, daily_limit, force)
+
+    def _post_lock(self, post_id: str) -> threading.Lock:
+        with self._locks_guard:
+            return self._locks.setdefault(post_id, threading.Lock())
+
+    def _review(self, post_id: str, actor: str, daily_limit: int, force: bool) -> int:
         post = self.store.get_post(post_id)
         if post is None:
             raise KeyError(post_id)

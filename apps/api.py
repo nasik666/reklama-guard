@@ -56,6 +56,12 @@ async def lifespan(app: FastAPI):
     store = Store()
     if store.count_users() == 0 and os.getenv("REKLAMA_ADMIN_PASSWORD"):
         store.create_user("admin", "Начальник", "chief", os.environ["REKLAMA_ADMIN_PASSWORD"])
+    if store.count_users() == 0:
+        log.warning("В базе нет пользователей — войти нельзя. Задайте REKLAMA_ADMIN_PASSWORD в .env или выполните "
+                    "python scripts/create_user.py --username admin --full-name Начальник --role chief")
+    if os.getenv("REKLAMA_SERVICE_KEY", "") in ("", "change-me"):
+        log.warning("REKLAMA_SERVICE_KEY не задан или стандартный — бот и скрипты не смогут (или смогут слишком легко) "
+                    "обращаться к API. Сгенерируйте: python -c \"import secrets;print(secrets.token_urlsafe(32))\"")
     prelim = Analyzer(ml_path=None, use_llm=False, ml=full.ml)
     crawler = Crawler(store, prelim)
     state.update(analyzer=full, triage=triage, store=store, monitor=Monitor(store, triage, full, video_fetcher=crawler.fetch_video),
@@ -504,6 +510,6 @@ class PostIn(BaseModel):
 
 @app.post("/posts")
 def ingest_posts(posts: list[PostIn], user: dict = Depends(service_or_chief)):
-    """Импорт собранных постов (формат collect_telegram.py). Повторные id пропускаются."""
+    """Импорт собранных постов (JSON: id, text, channel, url, date, views, photo). Повторные id пропускаются."""
     # как у сборщика: оценка «похоже на рекламу» и предварительный анализ без LLM
     return {"added": state["crawler"]._ingest({"id": None}, [p.model_dump() for p in posts])}

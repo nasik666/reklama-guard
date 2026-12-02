@@ -22,7 +22,6 @@ import os
 import sys
 from collections import defaultdict
 from datetime import date
-from pathlib import Path
 
 import httpx
 from aiogram import Bot, Dispatcher, F

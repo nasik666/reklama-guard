@@ -32,6 +32,9 @@ log = logging.getLogger("reklama.crawler")
 MEDIA_DIR = Path(__file__).resolve().parent.parent / "data" / "tg_photos"
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 MAX_VIDEO_BYTES = 50 * 1024 * 1024  # как и в media.extract_video
+# медиа качаем только с CDN Telegram: ссылки берутся из HTML канала, и чужая ссылка не должна заставить сервер
+# сходить во внутреннюю сеть (SSRF). Только https, без переходов по редиректам
+MEDIA_HOSTS = ("telesco.pe", "cdn-telegram.org", "telegram-cdn.org", "telegram.org")
 PREFETCH_VIDEOS = os.getenv("REKLAMA_PREFETCH_VIDEO", "1") not in ("0", "false", "no")
 PREFETCH_MIN_SCORE = 2   # «похоже на рекламу»
 PREFETCH_PER_CYCLE = 3   # видео за один цикл сборщика (~раз в минуту)
@@ -77,13 +80,22 @@ def html_text(html: str) -> tuple[str, str]:
     return p.title.strip(), text
 
 
+def media_url_allowed(url: str | None, hosts: tuple[str, ...] = MEDIA_HOSTS) -> bool:
+    try:
+        u = httpx.URL(url or "")
+    except Exception:
+        return False
+    return u.scheme == "https" and any(u.host == h or u.host.endswith("." + h) for h in hosts)
+
+
 def _sha(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()[:16]
 
 
 class Crawler:
-    def __init__(self, store: Store, prelim: Analyzer, media_dir: Path = MEDIA_DIR, client: httpx.Client | None = None):
-        self.store, self.prelim, self.media_dir = store, prelim, media_dir
+    def __init__(self, store: Store, prelim: Analyzer, media_dir: Path = MEDIA_DIR, client: httpx.Client | None = None,
+                 media_hosts: tuple[str, ...] = MEDIA_HOSTS):
+        self.store, self.prelim, self.media_dir, self.media_hosts = store, prelim, media_dir, media_hosts
         self.client = client or httpx.Client(headers=UA, timeout=20, follow_redirects=True)
         self.lock = threading.Lock()
         self._video_failed: set[str] = set()
@@ -106,8 +118,10 @@ class Crawler:
         return len(fresh)
 
     def _download_photo(self, url: str, name: str) -> str | None:
+        if not media_url_allowed(url, self.media_hosts):
+            return None
         try:
-            r = self.client.get(url)
+            r = self.client.get(url, follow_redirects=False)
             if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/") \
                     or len(r.content) > MAX_PHOTO_BYTES:
                 return None
@@ -142,8 +156,10 @@ class Crawler:
         return str(path)
 
     def _download_video(self, url: str) -> bytes | None:
+        if not media_url_allowed(url, self.media_hosts):
+            return None
         try:
-            with self.client.stream("GET", url) as r:
+            with self.client.stream("GET", url, follow_redirects=False) as r:
                 if r.status_code != 200 or not r.headers.get("content-type", "").startswith("video/"):
                     return None
                 if int(r.headers.get("content-length") or 0) > MAX_VIDEO_BYTES:
