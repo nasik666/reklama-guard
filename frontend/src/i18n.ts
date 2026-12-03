@@ -189,6 +189,7 @@ const ru = {
     posts: "Постов",
     cases: "Кейсов",
     empty: "Пока нет контактов, которые встречаются в нескольких каналах",
+    search: "Поиск по контакту или каналу…",
   },
   sources: {
     title: "Источники мониторинга",
@@ -211,6 +212,12 @@ const ru = {
     paused: "на паузе",
     confirmDelete: "Удалить источник? Уже собранные посты останутся.",
     readOnly: "Изменять источники может только начальник.",
+    addSource: "Добавить источник",
+    search: "Поиск по названию или ссылке…",
+    allKinds: "Все типы",
+    allStatuses: "Все статусы",
+    ok: "Работает",
+    error: "Ошибка",
   },
   users: {
     title: "Пользователи",
@@ -429,6 +436,7 @@ const uz: Strings = {
     posts: "Postlar",
     cases: "Ishlar",
     empty: "Bir nechta kanalda uchraydigan kontaktlar hozircha yo'q",
+    search: "Kontakt yoki kanal bo'yicha qidirish…",
   },
   sources: {
     title: "Monitoring manbalari",
@@ -451,6 +459,12 @@ const uz: Strings = {
     paused: "to'xtatilgan",
     confirmDelete: "Manbani o'chirasizmi? Yig'ilgan postlar qoladi.",
     readOnly: "Manbalarni faqat rahbar o'zgartira oladi.",
+    addSource: "Manba qo'shish",
+    search: "Nomi yoki havola bo'yicha qidirish…",
+    allKinds: "Barcha turlar",
+    allStatuses: "Barcha holatlar",
+    ok: "Ishlayapti",
+    error: "Xato",
   },
   users: {
     title: "Foydalanuvchilar",

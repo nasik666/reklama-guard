@@ -1,9 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Globe, Pause, Play, Plus, RefreshCw, Rss, Search, Send, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, type Source } from "../api";
-import { Card, ErrorBox, Loading } from "../components/ui";
+import { Card, ErrorBox, Loading, PageHeader, TableFooter } from "../components/ui";
 import { fmtDateTime, useIsChief, useStrings } from "../session";
+
+const KIND_ICON = { telegram: Send, web: Globe, rss: Rss } as const;
+const PER = 25;
+
+function StatusPill({ src }: { src: Source }) {
+  const s = useStrings();
+  if (!src.active) return <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-ink-2">{s.sources.paused}</span>;
+  if (!src.last_status) return <span className="text-xs text-ink-2">{s.sources.never}</span>;
+  const err = src.last_status.startsWith("error");
+  return (
+    <span title={src.last_status}
+      className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${err ? "bg-crit-bg text-[#b42324]" : "bg-good-bg text-good-text"}`}>
+      {err ? s.sources.error : src.last_status.replace(/^ok: /, "ok · ")}
+    </span>
+  );
+}
 
 export function SourcesPage() {
   const s = useStrings();
@@ -14,6 +31,7 @@ export function SourcesPage() {
     void qc.invalidateQueries({ queryKey: ["sources"] });
     void qc.invalidateQueries({ queryKey: ["feed"] });
   };
+  const [formOpen, setFormOpen] = useState(false);
   const [kind, setKind] = useState<Source["kind"]>("telegram");
   const [target, setTarget] = useState("");
   const [title, setTitle] = useState("");
@@ -23,6 +41,7 @@ export function SourcesPage() {
     onSuccess: () => {
       setTarget("");
       setTitle("");
+      setFormOpen(false);
       refresh();
     },
   });
@@ -40,90 +59,143 @@ export function SourcesPage() {
     },
   });
 
+  const [search, setSearch] = useState("");
+  const [kindFilter, setKindFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const needle = search.trim().toLowerCase().replace(/^@/, "");
+  const rows = (list.data ?? []).filter((src) => {
+    if (needle && !`${src.title ?? ""} ${src.target}`.toLowerCase().includes(needle)) return false;
+    if (kindFilter && src.kind !== kindFilter) return false;
+    const st = !src.active ? "paused" : src.last_status?.startsWith("error") ? "error" : "ok";
+    return !statusFilter || st === statusFilter;
+  });
+  const pageRows = rows.slice((page - 1) * PER, page * PER);
+  const field = "rounded-lg border border-line bg-white px-3 py-2 text-sm";
+  const iconBtn = "rounded-lg p-1.5 hover:bg-slate-100 disabled:opacity-40";
+
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold">{s.sources.title}</h1>
-        <p className="mt-1 text-ink-2">{s.sources.hint}</p>
-      </div>
-      {chief ? (
+      <PageHeader title={s.sources.title} subtitle={s.sources.hint}
+        right={chief ? (
+          <button type="button" onClick={() => setFormOpen(!formOpen)}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600">
+            {formOpen ? <X className="h-4 w-4" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
+            {s.sources.addSource}
+          </button>
+        ) : <span className="text-sm text-ink-2">{s.sources.readOnly}</span>} />
+
+      {chief && formOpen && (
         <Card>
           <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
             <label className="text-sm">
               <span className="mb-1 block text-ink-2">{s.sources.kind.telegram.split(" ")[0]}</span>
-              <select value={kind} onChange={(e) => setKind(e.target.value as Source["kind"])} className="rounded-lg border border-line bg-white px-2 py-1.5">
+              <select value={kind} onChange={(e) => setKind(e.target.value as Source["kind"])} className={field}>
                 {(["telegram", "web", "rss"] as const).map((k) => <option key={k} value={k}>{s.sources.kind[k]}</option>)}
               </select>
             </label>
             <label className="min-w-64 flex-1 text-sm">
               <span className="mb-1 block text-ink-2">{s.sources.target}</span>
-              <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={s.sources.targetPh} className="w-full rounded-lg border border-line px-3 py-1.5" />
+              <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={s.sources.targetPh} className={`${field} w-full`} />
             </label>
             <label className="text-sm">
               <span className="mb-1 block text-ink-2">{s.sources.name}</span>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} className="w-48 rounded-lg border border-line px-3 py-1.5" />
+              <input value={title} onChange={(e) => setTitle(e.target.value)} className={`${field} w-48`} />
             </label>
             <label className="text-sm">
               <span className="mb-1 block text-ink-2">{s.sources.interval}</span>
-              <input type="number" min={5} max={1440} value={interval} onChange={(e) => setInterval(Number(e.target.value))} className="w-24 rounded-lg border border-line px-3 py-1.5" />
+              <input type="number" min={5} max={1440} value={interval} onChange={(e) => setInterval(Number(e.target.value))} className={`${field} w-24`} />
             </label>
-            <button type="submit" disabled={!target.trim() || add.isPending} className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50">
+            <button type="submit" disabled={!target.trim() || add.isPending}
+              className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50">
               {s.sources.add}
             </button>
           </form>
           {add.error && <div className="mt-3"><ErrorBox error={add.error} /></div>}
         </Card>
-      ) : (
-        <p className="text-sm text-ink-2">{s.sources.readOnly}</p>
       )}
 
       {list.isPending && <Loading />}
       {list.error && <ErrorBox error={list.error} />}
       {list.data && (
-        <Card>
-          <table className="w-full text-left text-sm">
-            <thead className="text-ink-2">
-              <tr>
-                <th className="py-1.5 font-normal">{s.sources.name}</th>
-                <th className="py-1.5 font-normal">{s.sources.lastRun}</th>
-                <th className="py-1.5 font-normal">{s.sources.status}</th>
-                <th className="py-1.5 text-right font-normal">{s.sources.posts}</th>
-                <th className="py-1.5 text-right font-normal">{s.sources.adLike}</th>
-                {chief && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {list.data.map((src) => (
-                <tr key={src.id} className={`border-t border-line ${src.active ? "" : "opacity-60"}`}>
-                  <td className="py-2">
-                    <Link to={`/?tab=all&source=${src.id}&all=1`} className="font-medium hover:underline">{src.title || src.target}</Link>
-                    <div className="text-xs text-ink-2">
-                      {s.sources.kind[src.kind]} · {src.kind === "telegram" ? `@${src.target}` : src.target} · {src.interval_min} мин
-                      {!src.active && ` · ${s.sources.paused}`}
-                    </div>
-                  </td>
-                  <td className="py-2 text-ink-2">{src.last_run_at ? fmtDateTime(src.last_run_at) : s.sources.never}</td>
-                  <td className={`py-2 ${src.last_status?.startsWith("error") ? "text-crit" : "text-ink-2"}`}>{src.last_status ?? "—"}</td>
-                  <td className="tabular py-2 text-right">{src.posts}</td>
-                  <td className="tabular py-2 text-right">{src.ad_like}</td>
-                  {chief && (
-                    <td className="py-2 text-right whitespace-nowrap">
-                      <button type="button" disabled={running === src.id} onClick={() => run.mutate(src.id)} className="rounded-md px-2 py-1 text-brand-800 hover:bg-brand-50 disabled:opacity-50">
-                        {running === src.id ? "…" : s.sources.run}
-                      </button>
-                      <button type="button" onClick={() => update.mutate({ id: src.id, active: !src.active })} className="rounded-md px-2 py-1 text-ink-2 hover:bg-slate-100">
-                        {src.active ? s.sources.pause : s.sources.resume}
-                      </button>
-                      <button type="button" onClick={() => window.confirm(s.sources.confirmDelete) && remove.mutate(src.id)} className="rounded-md px-2 py-1 text-crit hover:bg-crit-bg">
-                        {s.sources.remove}
-                      </button>
-                    </td>
-                  )}
+        <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+          <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+            <label className="relative min-w-64 flex-1">
+              <span className="sr-only">{s.sources.search}</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-2" aria-hidden />
+              <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder={s.sources.search}
+                className={`${field} w-full pl-9`} />
+            </label>
+            <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className={field} aria-label={s.sources.status}>
+              <option value="">{s.sources.allStatuses}</option>
+              <option value="ok">{s.sources.ok}</option>
+              <option value="error">{s.sources.error}</option>
+              <option value="paused">{s.sources.paused}</option>
+            </select>
+            <select value={kindFilter} onChange={(e) => { setKindFilter(e.target.value); setPage(1); }} className={field} aria-label={s.sources.allKinds}>
+              <option value="">{s.sources.allKinds}</option>
+              {(["telegram", "web", "rss"] as const).map((k) => <option key={k} value={k}>{s.sources.kind[k]}</option>)}
+            </select>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-ink-2">
+                <tr>
+                  <th className="py-2.5 pl-4 pr-3 font-medium">{s.sources.name}</th>
+                  <th className="px-3 py-2.5 font-medium">{s.sources.lastRun}</th>
+                  <th className="px-3 py-2.5 font-medium">{s.sources.status}</th>
+                  <th className="px-3 py-2.5 text-right font-medium">{s.sources.posts}</th>
+                  <th className="px-3 py-2.5 text-right font-medium">{s.sources.adLike}</th>
+                  {chief && <th className="py-2.5 pl-3 pr-4"><span className="sr-only">…</span></th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
+              </thead>
+              <tbody>
+                {pageRows.map((src) => {
+                  const Icon = KIND_ICON[src.kind] ?? Globe;
+                  return (
+                    <tr key={src.id} className={`border-t border-line hover:bg-brand-50/40 ${src.active ? "" : "opacity-60"}`}>
+                      <td className="py-3 pl-4 pr-3">
+                        <span className="flex items-center gap-2.5">
+                          <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${src.kind === "telegram" ? "bg-[#2aabee] text-white" : "bg-slate-100 text-ink-2"}`}>
+                            <Icon className="h-3.5 w-3.5" aria-hidden />
+                          </span>
+                          <span className="min-w-0">
+                            <Link to={`/?tab=all&source=${src.id}&all=1`} className="block truncate font-semibold hover:underline">{src.title || src.target}</Link>
+                            <span className="block truncate text-xs text-ink-2">
+                              {src.kind === "telegram" ? `@${src.target}` : src.target} · {src.interval_min} мин
+                            </span>
+                          </span>
+                        </span>
+                      </td>
+                      <td className="tabular whitespace-nowrap px-3 py-3 text-ink-2">{src.last_run_at ? fmtDateTime(src.last_run_at) : s.sources.never}</td>
+                      <td className="px-3 py-3"><StatusPill src={src} /></td>
+                      <td className="tabular px-3 py-3 text-right">{src.posts}</td>
+                      <td className="tabular px-3 py-3 text-right font-semibold">{src.ad_like}</td>
+                      {chief && (
+                        <td className="whitespace-nowrap py-3 pl-3 pr-4 text-right">
+                          <button type="button" disabled={running === src.id} onClick={() => run.mutate(src.id)} title={s.sources.run}
+                            aria-label={s.sources.run} className={`${iconBtn} text-brand-700`}>
+                            <RefreshCw className={`h-4 w-4 ${running === src.id ? "animate-spin" : ""}`} aria-hidden />
+                          </button>
+                          <button type="button" onClick={() => update.mutate({ id: src.id, active: !src.active })}
+                            title={src.active ? s.sources.pause : s.sources.resume} aria-label={src.active ? s.sources.pause : s.sources.resume}
+                            className={`${iconBtn} text-ink-2`}>
+                            {src.active ? <Pause className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+                          </button>
+                          <button type="button" onClick={() => window.confirm(s.sources.confirmDelete) && remove.mutate(src.id)}
+                            title={s.sources.remove} aria-label={s.sources.remove} className={`${iconBtn} text-crit hover:bg-crit-bg`}>
+                            <Trash2 className="h-4 w-4" aria-hidden />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <TableFooter page={page} per={PER} total={rows.length} onPage={setPage} />
+        </section>
       )}
     </div>
   );
