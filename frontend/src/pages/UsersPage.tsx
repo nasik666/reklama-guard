@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type Role } from "../api";
-import { Card, ErrorBox, Loading } from "../components/ui";
+import { Card, ErrorBox, Loading, PageHeader } from "../components/ui";
 import { fmtDate, useIsChief, useMe, useStrings } from "../session";
 
 export function UsersPage() {
@@ -27,7 +27,7 @@ export function UsersPage() {
   const field = "rounded-lg border border-line px-3 py-1.5";
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">{s.users.title}</h1>
+      <PageHeader title={s.users.title} />
       <Card>
         <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
           <label className="text-sm"><span className="mb-1 block text-ink-2">{s.users.username}</span>

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, Sparkles } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError, type PostView } from "../api";
 import { Card, ErrorBox, HighlightedText, Loading, MediaView, StateBadge, StatusBadge, ViolationList } from "../components/ui";
@@ -63,14 +64,24 @@ export function PostPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => navigate(-1)} className="text-sm text-brand-800 hover:underline">{s.common.back}</button>
-        <h1 className="text-xl font-semibold">{s.post.title}</h1>
-        {v.case ? (
-          <Link to={`/cases/${v.case.id}`} className="text-sm text-brand-800 hover:underline">{s.card.title(v.case.id)} →</Link>
-        ) : (
-          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-ink-2">{s.post.notChecked}</span>
-        )}
+      <nav className="flex items-center gap-1.5 text-sm text-ink-2" aria-label="breadcrumb">
+        <Link to="/" className="hover:text-ink hover:underline">{s.nav.feed}</Link>
+        <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+        <span className="text-ink">{s.post.title}</span>
+      </nav>
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight">{s.post.title}</h1>
+          {v.case ? (
+            <Link to={`/cases/${v.case.id}`} className="text-sm font-medium text-brand-700 hover:underline">{s.card.title(v.case.id)} →</Link>
+          ) : (
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-ink-2">{s.post.notChecked}</span>
+          )}
+        </div>
+        <p className="mt-1 text-sm text-ink-2">
+          {[p.source === "telegram" ? "Telegram" : p.source, p.channel ? `@${p.channel}` : null, p.date ? fmtDate(p.date) : null,
+            p.views ? s.common.views(p.views) : null].filter(Boolean).join(" · ")}
+        </p>
       </div>
 
       <DupBanner v={v} />
@@ -110,7 +121,8 @@ export function PostPage() {
           {!v.case && (
             <Card>
               <button type="button" disabled={open.isPending} onClick={() => open.mutate()}
-                className="w-full rounded-lg bg-brand-700 px-4 py-2.5 font-semibold text-white hover:bg-brand-800 disabled:opacity-50">
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 font-semibold text-white hover:bg-brand-600 disabled:opacity-50">
+                <Sparkles className="h-4 w-4" aria-hidden />
                 {open.isPending ? s.feed.checking : s.feed.checkAi}
               </button>
               {limitHit && <p className="mt-2 text-sm">▲ {s.feed.limit}</p>}

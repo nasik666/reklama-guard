@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, ChevronRight, RotateCcw, Scale, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, type CaseCard } from "../api";
@@ -9,6 +10,7 @@ import {
   HighlightedText,
   Loading,
   MediaView,
+  RiskPill,
   StateBadge,
   StatusBadge,
   ViolationList,
@@ -74,7 +76,7 @@ function DecisionPanel({ card }: { card: CaseCard }) {
       void qc.invalidateQueries({ queryKey: ["stats"] });
     },
   });
-  const btn = "rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50";
+  const btn = "inline-flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold disabled:opacity-50";
   return (
     <Card title={s.card.decision} right={<StateBadge state={c.state} />}>
       {c.decided_by && (
@@ -108,7 +110,7 @@ function DecisionPanel({ card }: { card: CaseCard }) {
           className="w-full rounded-lg border border-line px-3 py-2"
         />
       </label>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-2">
         {c.state !== "confirmed" && (
           <button
             type="button"
@@ -116,6 +118,7 @@ function DecisionPanel({ card }: { card: CaseCard }) {
             onClick={() => decide.mutate("confirm")}
             className={`${btn} bg-crit text-white hover:brightness-95`}
           >
+            <Check className="h-4 w-4" aria-hidden />
             {s.card.confirm}
           </button>
         )}
@@ -124,8 +127,9 @@ function DecisionPanel({ card }: { card: CaseCard }) {
             type="button"
             disabled={decide.isPending}
             onClick={() => decide.mutate("reject")}
-            className={`${btn} border border-line bg-white hover:bg-slate-50`}
+            className={`${btn} border border-crit/40 bg-white text-crit hover:bg-crit-bg`}
           >
+            <X className="h-4 w-4" aria-hidden />
             {s.card.reject}
           </button>
         )}
@@ -134,8 +138,9 @@ function DecisionPanel({ card }: { card: CaseCard }) {
             type="button"
             disabled={decide.isPending}
             onClick={() => decide.mutate("expert")}
-            className={`${btn} border border-line bg-white hover:bg-slate-50`}
+            className={`${btn} border border-brand-500/50 bg-white text-brand-700 hover:bg-brand-50`}
           >
+            <Scale className="h-4 w-4" aria-hidden />
             {s.card.expert}
           </button>
         )}
@@ -144,8 +149,9 @@ function DecisionPanel({ card }: { card: CaseCard }) {
             type="button"
             disabled={decide.isPending}
             onClick={() => decide.mutate("reopen")}
-            className={`${btn} text-brand-800 hover:bg-brand-50`}
+            className={`${btn} text-brand-700 hover:bg-brand-50`}
           >
+            <RotateCcw className="h-4 w-4" aria-hidden />
             {s.card.reopen}
           </button>
         )}
@@ -231,17 +237,22 @@ export function CasePage() {
 
   return (
     <div className="space-y-4">
-      <Link to="/" className="text-sm text-brand-800 hover:underline">
-        {s.common.back}
-      </Link>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">{s.card.title(c.id)}</h1>
-        {analysis && <StatusBadge status={analysis.status} size="lg" />}
-        <StateBadge state={c.state} />
-        <span className="tabular text-sm text-ink-2">
-          {s.common.risk} {Math.round(c.risk_score * 100)}% · {s.common.priority} {Math.round(c.priority)}
-          {c.origin === "complaint" ? ` · ${s.origin.complaint} (${s.common.complaints(c.complaints)})` : ""}
-        </span>
+      <nav className="flex items-center gap-1.5 text-sm text-ink-2" aria-label="breadcrumb">
+        <Link to="/" className="hover:text-ink hover:underline">{s.nav.feed}</Link>
+        <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+        <span className="text-ink">{s.card.title(c.id)}</span>
+      </nav>
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight">{s.card.title(c.id)}</h1>
+          {analysis && <StatusBadge status={analysis.status} size="lg" />}
+          <StateBadge state={c.state} />
+        </div>
+        <p className="mt-1 text-sm text-ink-2">
+          {[c.origin === "complaint" ? `${s.origin.complaint} (${s.common.complaints(c.complaints)})` : post.source === "telegram" ? "Telegram" : post.source,
+            post.channel ? `@${post.channel}` : null, post.date ? fmtDateTime(post.date) : null, post.views ? s.common.views(post.views) : null]
+            .filter(Boolean).join(" · ")}
+        </p>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -295,7 +306,7 @@ export function CasePage() {
             ))}
 
           {analysis?.summary && (
-            <Card title={s.card.aiVerdict}>
+            <Card title={<span className="inline-flex items-center gap-2"><Sparkles className="h-4 w-4 text-violet" aria-hidden />{s.card.aiVerdict}</span>}>
               {analysis.is_ad === false && <p className="mb-2 text-sm font-medium">{s.card.notAd}</p>}
               {analysis.own_seller_page && (
                 <p className="mb-2 rounded-lg bg-warn-bg px-3 py-2 text-sm">▲ {s.card.ownPage}</p>
@@ -319,6 +330,25 @@ export function CasePage() {
         </div>
 
         <div className="space-y-4">
+          <Card title={s.card.checkStatus}>
+            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
+              <dt className="text-ink-2">{s.card.aiVerdictShort}</dt>
+              <dd>{analysis ? <StatusBadge status={analysis.status} /> : "—"}</dd>
+              <dt className="text-ink-2">{s.common.risk}</dt>
+              <dd><RiskPill risk={c.risk_score} /></dd>
+              <dt className="text-ink-2">{s.common.priority}</dt>
+              <dd className="tabular font-semibold">{Math.round(c.priority)}</dd>
+              {meta && <>
+                <dt className="text-ink-2">{s.card.model}</dt>
+                <dd>{meta.llm_model ?? "—"}</dd>
+                <dt className="text-ink-2">{s.card.analyzedAt}</dt>
+                <dd>{fmtDateTime(meta.created_at)}</dd>
+                <dt className="text-ink-2">{s.card.lawVersion}</dt>
+                <dd className="truncate font-mono text-xs" title={meta.law_version}>{meta.law_version}</dd>
+              </>}
+            </dl>
+          </Card>
+
           <DecisionPanel key={`${c.id}-${c.state}`} card={card} />
 
           <Card title={s.card.contacts}>
@@ -367,19 +397,6 @@ export function CasePage() {
                   </li>
                 ))}
               </ul>
-            </Card>
-          )}
-
-          {meta && (
-            <Card>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-                <dt className="text-ink-2">{s.card.model}</dt>
-                <dd>{meta.llm_model ?? "—"}</dd>
-                <dt className="text-ink-2">{s.card.lawVersion}</dt>
-                <dd className="font-mono text-xs leading-5">{meta.law_version}</dd>
-                <dt className="text-ink-2">{s.card.analyzedAt}</dt>
-                <dd>{fmtDateTime(meta.created_at)}</dd>
-              </dl>
             </Card>
           )}
 

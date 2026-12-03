@@ -23,6 +23,8 @@ export function Layout() {
     queryFn: () => api.feed({ tab: "found", limit: 1 }).then((f) => f.counts),
     refetchInterval: 60_000,
   });
+  // справочник категорий нужен почти везде — грузим сразу, чтобы вместо названий не мелькали коды
+  useQuery({ queryKey: ["categories"], queryFn: api.categories, staleTime: Infinity });
   const chief = me?.role === "chief";
   const nav = [
     { to: "/", label: s.nav.feed, icon: Newspaper, end: true, badge: counts.data?.found },
