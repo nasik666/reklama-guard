@@ -260,9 +260,11 @@ def run_source(source_id: int, user: dict = Depends(chief)):
 @app.get("/feed")
 def feed(tab: Literal["found", "checked", "complaints", "expert", "confirmed", "rejected", "all"] = "found",
          source_id: int | None = None, q: str | None = None, only_ads: bool = True,
+         status: Literal["violation", "review", "clean"] | None = None,
          limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), user: dict = Depends(current_user)):
-    """Найденная реклама. found — ещё без AI (по предварительной оценке), остальные вкладки — кейсы."""
-    return _store().feed(tab, source_id, q, only_ads, limit, offset) | {"counts": _store().feed_counts()}
+    """Найденная реклама. found — ещё без AI (по предварительной оценке), остальные вкладки — кейсы.
+    status — фильтр по статусу; status_counts — сколько постов каждого статуса во вкладке (без фильтра статуса)."""
+    return _store().feed(tab, source_id, q, only_ads, limit, offset, status) | {"counts": _store().feed_counts()}
 
 
 @app.get("/posts/{post_id}")

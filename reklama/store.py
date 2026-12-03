@@ -590,8 +590,9 @@ class Store(AccountsMixin):
     FEED_TABS = ("found", "checked", "complaints", "expert", "confirmed", "rejected", "all")
 
     def feed(self, tab: str = "found", source_id: int | None = None, q: str | None = None, only_ads: bool = True,
-             limit: int = 50, offset: int = 0) -> dict:
-        """Лента: найденные посты с предварительной оценкой + состояние кейса, если инспектор уже открывал."""
+             limit: int = 50, offset: int = 0, status: str | None = None) -> dict:
+        """Лента: найденные посты с предварительной оценкой + состояние кейса, если инспектор уже открывал.
+        status — violation | review | clean: у кейса — вывод AI-юриста, у поста без кейса — предварительная оценка."""
         where, args = [], []
         if tab == "found":
             where.append("c.id IS NULL")
@@ -607,6 +608,11 @@ class Store(AccountsMixin):
             where.append("p.source_id=?"); args.append(source_id)
         if q:
             where.append("p.text LIKE ?"); args.append(f"%{q}%")
+        st = "COALESCE(c.ai_status, pa.status, 'clean')"  # статус, который видит инспектор в карточке ленты
+        w_tab = ("WHERE " + " AND ".join(where)) if where else ""
+        tab_args = list(args)
+        if status:
+            where.append(f"{st}=?"); args.append(status)
         w = ("WHERE " + " AND ".join(where)) if where else ""
         order = ("COALESCE(pa.risk_score,0) DESC, p.ad_score DESC, p.collected_at DESC" if tab == "found"
                  else "c.priority DESC, c.id DESC")
@@ -615,6 +621,7 @@ class Store(AccountsMixin):
                 " ORDER BY id DESC LIMIT 1)")
         with self._conn() as c:
             total = c.execute(f"SELECT COUNT(*) {base} {w}", args).fetchone()[0]
+            by_status = {r[0]: r[1] for r in c.execute(f"SELECT {st}, COUNT(*) {base} {w_tab} GROUP BY 1", tab_args)}
             rows = c.execute(
                 f"SELECT p.id AS post_id, p.source, p.channel, p.url, p.date, p.views, p.ad_score, p.photo_path,"
                 f" p.media_url, p.collected_at, substr(p.text,1,280) AS snippet, s.kind AS source_kind, s.title AS source_title,"
@@ -635,7 +642,8 @@ class Store(AccountsMixin):
             d.update(cp.get(d["post_id"], {}))
             if d.get("case_id") and d.get("dup_case") and d["dup_case"]["id"] == d["case_id"]:
                 d["dup_case"] = None
-        return {"total": total, "items": items}
+        return {"total": total, "items": items,
+                "status_counts": {k: by_status.get(k, 0) for k in ("violation", "review", "clean")}}
 
     def feed_counts(self) -> dict:
         with self._conn() as c:

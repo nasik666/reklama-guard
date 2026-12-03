@@ -1,12 +1,47 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { api, ApiError, type FeedItem, type FeedTab } from "../api";
+import { api, ApiError, type FeedItem, type FeedTab, type Status } from "../api";
 import { CategoryChips, ErrorBox, Loading, StateBadge, StatusBadge } from "../components/ui";
 import { fmtDate, useStrings } from "../session";
 
 const TABS: FeedTab[] = ["found", "checked", "complaints", "expert", "confirmed", "rejected", "all"];
-const PAGE = 50;
+const PAGE = 25; // постов на страницу
+const STATUSES: Status[] = ["violation", "review", "clean"];
+
+/** Номера страниц: 1 … 4 5 [6] 7 8 … 22 */
+function pageList(cur: number, last: number): (number | "…")[] {
+  const out: (number | "…")[] = [];
+  for (let p = 1; p <= last; p++) {
+    if (p === 1 || p === last || Math.abs(p - cur) <= 2) out.push(p);
+    else if (out[out.length - 1] !== "…") out.push("…");
+  }
+  return out;
+}
+
+function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (p: number) => void }) {
+  const s = useStrings();
+  if (pages <= 1) return null;
+  const btn = "min-w-9 rounded-lg border px-2.5 py-1.5 text-sm tabular disabled:opacity-40";
+  return (
+    <nav aria-label={s.feed.pages} className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
+      <button type="button" className={`${btn} border-line bg-white hover:bg-slate-50`} disabled={page <= 1} onClick={() => onPage(page - 1)}
+        aria-label={s.feed.prev}>‹</button>
+      {pageList(page, pages).map((p, i) =>
+        p === "…" ? (
+          <span key={`gap${i}`} className="px-1 text-ink-2">…</span>
+        ) : (
+          <button key={p} type="button" onClick={() => onPage(p)} aria-current={p === page ? "page" : undefined}
+            className={`${btn} ${p === page ? "border-brand-700 bg-brand-700 font-semibold text-white" : "border-line bg-white hover:bg-slate-50"}`}>
+            {p}
+          </button>
+        ),
+      )}
+      <button type="button" className={`${btn} border-line bg-white hover:bg-slate-50`} disabled={page >= pages} onClick={() => onPage(page + 1)}
+        aria-label={s.feed.next}>›</button>
+    </nav>
+  );
+}
 
 function SourceBadge({ item }: { item: FeedItem }) {
   const s = useStrings();
@@ -51,6 +86,16 @@ function Row({ item, onOpen, opening }: { item: FeedItem; onOpen: (id: string) =
   const risk = checked ? item.risk_score : item.prelim_risk;
   const cats = checked ? item.categories : item.prelim_categories;
   const postUrl = `/posts/${encodeURIComponent(item.post_id)}`;
+  const target = checked ? `/cases/${item.case_id}` : postUrl;
+  const navigate = useNavigate();
+  // клик по любому месту карточки открывает пост или кейс; свои ссылки и кнопки внутри работают как обычно,
+  // выделение текста мышью не считается кликом, Ctrl/Cmd+клик — в новой вкладке
+  const onCardClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("a, button, input, select, textarea")) return;
+    if (window.getSelection()?.toString()) return;
+    if (e.metaKey || e.ctrlKey) window.open(target, "_blank");
+    else navigate(target);
+  };
   const body = (
     <>
       <div className="min-w-0 flex-1 space-y-1.5">
@@ -68,7 +113,7 @@ function Row({ item, onOpen, opening }: { item: FeedItem; onOpen: (id: string) =
             <DupBadges item={item} links />
           </div>
         )}
-        <Link to={checked ? `/cases/${item.case_id}` : postUrl} className="line-clamp-2 block text-sm hover:underline">
+        <Link to={target} className="line-clamp-2 block text-sm">
           {item.snippet}
         </Link>
         <p className="text-xs text-ink-2">
@@ -92,27 +137,22 @@ function Row({ item, onOpen, opening }: { item: FeedItem; onOpen: (id: string) =
             <div className="text-base font-semibold text-ink">{Math.round((risk ?? 0) * 100)}%</div>
           </div>
         )}
-        {checked && (
-          <Link to={`/cases/${item.case_id}`} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
-            {s.feed.open}
-          </Link>
-        )}
         {!checked && (
-          <div className="flex flex-col items-end gap-1.5">
-            <Link to={postUrl} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
-              {s.feed.view}
-            </Link>
-            <button type="button" disabled={opening} onClick={() => onOpen(item.post_id)}
-              className="rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50">
-              {opening ? s.feed.checking : s.feed.checkAi}
-            </button>
-          </div>
+          <button type="button" disabled={opening} onClick={() => onOpen(item.post_id)}
+            className="rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50">
+            {opening ? s.feed.checking : s.feed.checkAi}
+          </button>
         )}
       </div>
     </>
   );
   // строка — не ссылка целиком: внутри есть свои ссылки (оригинал, кейс-копия), а <a> в <a> — недопустимый HTML
-  return <div className="flex gap-4 rounded-xl border border-line bg-white p-4 hover:border-brand-500">{body}</div>;
+  return (
+    <div onClick={onCardClick}
+      className="flex cursor-pointer gap-4 rounded-xl border border-line bg-white p-4 transition-colors hover:border-brand-500 hover:bg-brand-50/40">
+      {body}
+    </div>
+  );
 }
 
 export function FeedPage() {
@@ -123,14 +163,19 @@ export function FeedPage() {
   const tab = (params.get("tab") as FeedTab) || "found";
   const sourceId = params.get("source") ? Number(params.get("source")) : null;
   const onlyAds = params.get("all") !== "1";
+  const status = (params.get("status") as Status | null) || null;
+  const page = Math.max(1, Number(params.get("page")) || 1);
   const [q, setQ] = useState(params.get("q") ?? "");
-  const [limit, setLimit] = useState(PAGE);
   const set = (k: string, v: string) => {
     const p = new URLSearchParams(params);
     if (v) p.set(k, v);
     else p.delete(k);
-    setParams(p, { replace: true });
-    setLimit(PAGE);
+    if (k !== "page") p.delete("page"); // новый фильтр — с первой страницы
+    setParams(p, { replace: k !== "page" });
+  };
+  const goPage = (n: number) => {
+    set("page", n > 1 ? String(n) : "");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
   useEffect(() => {
     const t = setTimeout(() => {
@@ -141,8 +186,9 @@ export function FeedPage() {
 
   const sources = useQuery({ queryKey: ["sources"], queryFn: api.sources });
   const feed = useQuery({
-    queryKey: ["feed", tab, sourceId, params.get("q") ?? "", onlyAds, limit],
-    queryFn: () => api.feed({ tab, source_id: sourceId, q: params.get("q") ?? "", only_ads: onlyAds, limit }),
+    queryKey: ["feed", tab, sourceId, params.get("q") ?? "", onlyAds, status, page],
+    queryFn: () => api.feed({ tab, source_id: sourceId, q: params.get("q") ?? "", only_ads: onlyAds, status,
+                              limit: PAGE, offset: (page - 1) * PAGE }),
     placeholderData: keepPreviousData,
     refetchInterval: 15_000, // сборщик работает круглосуточно — новые посты появляются сами
   });
@@ -196,7 +242,32 @@ export function FeedPage() {
             {s.feed.onlyAds}
           </label>
         )}
-        {feed.data && <span className="pb-2 text-sm text-ink-2">{s.feed.found(feed.data.total)}</span>}
+      </div>
+
+      {/* фильтр по статусу: у кейса — вывод AI-юриста, у поста без кейса — предварительная оценка */}
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={s.feed.statusFilter}>
+        <button type="button" onClick={() => set("status", "")} aria-pressed={!status}
+          className={`rounded-full px-3 py-1 text-sm ring-1 ${!status ? "bg-ink text-white ring-ink" : "bg-white text-ink ring-line hover:bg-slate-50"}`}>
+          {s.feed.allStatuses}
+          {feed.data && <span className="tabular ml-1.5 opacity-70">
+            {STATUSES.reduce((n, k) => n + (feed.data.status_counts?.[k] ?? 0), 0)}</span>}
+        </button>
+        {STATUSES.map((k) => (
+          <button key={k} type="button" onClick={() => set("status", status === k ? "" : k)} aria-pressed={status === k}
+            className={`rounded-full ring-2 ${status === k ? "ring-brand-700" : "ring-transparent hover:ring-line"}`}>
+            <span className="inline-flex items-center gap-1">
+              <StatusBadge status={k} />
+            </span>
+            {feed.data && <span className="tabular mr-2 text-sm text-ink-2">{feed.data.status_counts?.[k] ?? 0}</span>}
+          </button>
+        ))}
+        {feed.data && (
+          <span className="ml-auto text-sm text-ink-2">
+            {feed.data.total > 0
+              ? s.feed.shown((page - 1) * PAGE + 1, Math.min(page * PAGE, feed.data.total), feed.data.total)
+              : s.feed.found(0)}
+          </span>
+        )}
       </div>
 
       {limitHit && <p className="rounded-lg bg-warn-bg px-4 py-2 text-sm">▲ {s.feed.limit}</p>}
@@ -212,12 +283,7 @@ export function FeedPage() {
           </li>
         ))}
       </ul>
-      {feed.data && feed.data.items.length < feed.data.total && limit < 200 && (
-        <button type="button" onClick={() => setLimit((l) => Math.min(l + PAGE, 200))}
-          className="mx-auto block rounded-lg border border-line bg-white px-4 py-2 text-sm hover:bg-slate-50">
-          {s.common.more}
-        </button>
-      )}
+      {feed.data && <Pager page={page} pages={Math.ceil(feed.data.total / PAGE)} onPage={goPage} />}
     </div>
   );
 }

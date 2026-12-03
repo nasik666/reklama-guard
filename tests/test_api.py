@@ -389,3 +389,18 @@ def test_concurrent_open_runs_ai_once(tmp_path):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert errs == [] and len(set(out)) == 1 and len(calls) == 1
+
+
+def test_feed_status_filter_counts_and_pages(app_env):
+    boss, worker, _, _ = app_env
+    boss.post("/posts", json=POSTS)
+    full = worker.get("/feed?tab=all&only_ads=false").json()
+    sc = full["status_counts"]
+    assert sum(sc.values()) == full["total"] == 3 and sc["violation"] >= 2 and sc["clean"] >= 1   # погода — clean
+    v = worker.get("/feed?tab=all&only_ads=false&status=violation").json()
+    assert v["total"] == sc["violation"] and all(i["prelim_status"] == "violation" for i in v["items"])
+    assert v["status_counts"] == sc                                         # счётчики — без фильтра статуса
+    p1 = worker.get("/feed?tab=all&only_ads=false&limit=2&offset=0").json()["items"]
+    p2 = worker.get("/feed?tab=all&only_ads=false&limit=2&offset=2").json()["items"]
+    assert len(p1) == 2 and len(p2) == 1 and not {i["post_id"] for i in p1} & {i["post_id"] for i in p2}
+    assert worker.get("/feed?status=bogus").status_code == 422

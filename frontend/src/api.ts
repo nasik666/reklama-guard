@@ -335,6 +335,7 @@ export interface Feed {
   total: number;
   items: FeedItem[];
   counts: Record<FeedTab, number>;
+  status_counts: Record<Status, number>; // по статусам во вкладке (без фильтра статуса)
 }
 
 export const api = {
@@ -345,7 +346,7 @@ export const api = {
   health: () => request<Health>("/health"),
   categories: () => request<Category[]>("/categories"),
   stats: () => request<Stats & { sources: number; ai_used_today: number; ai_daily_limit: number }>("/stats"),
-  feed: (f: { tab: FeedTab; source_id?: number | null; q?: string; only_ads?: boolean; limit?: number }) =>
+  feed: (f: { tab: FeedTab; source_id?: number | null; q?: string; only_ads?: boolean; status?: Status | null; limit?: number; offset?: number }) =>
     request<Feed>(`/feed${qs({ ...f, only_ads: f.only_ads === undefined ? undefined : String(f.only_ads) })}`),
   post: (postId: string) => request<PostView>(`/posts/${encodeURIComponent(postId)}`),
   postMediaUrl: (postId: string, kind: "main" | "video" = "main") =>
