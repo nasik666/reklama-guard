@@ -108,9 +108,20 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at TEXT NOT NULL, expires_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS tv_segments (       -- эфир телеканала: передачи и рекламные ролики
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL,
+    day TEXT NOT NULL,                         -- местная дата (Ташкент)
+    kind TEXT NOT NULL CHECK (kind IN ('program', 'ad')),
+    start TEXT NOT NULL, end TEXT NOT NULL,
+    title TEXT, lufs REAL, post_id TEXT,
+    UNIQUE (source_id, start)
+);
+CREATE INDEX IF NOT EXISTS ix_tv_day ON tv_segments(source_id, day);
+
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL CHECK (kind IN ('telegram', 'web', 'rss')),
+    kind TEXT NOT NULL CHECK (kind IN ('telegram', 'web', 'rss', 'instagram', 'olx', 'tv')),
     target TEXT NOT NULL,                      -- username канала или URL
     title TEXT,
     interval_min INTEGER NOT NULL DEFAULT 30,
@@ -142,6 +153,8 @@ def case_categories(result: AnalysisResult) -> list[str]:
 
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".mpeg"}
 
+
+SOURCE_KINDS = ("telegram", "web", "rss", "instagram", "olx", "tv")
 
 # «Похоже на рекламу»: рекламные сигналы (adsignals) или предварительная оценка нашла признаки. p — алиас posts
 AD_LIKE = ("p.ad_score>=2 OR EXISTS (SELECT 1 FROM analyses a WHERE a.post_id=p.id AND a.stage IN ('prelim','triage')"
@@ -270,13 +283,20 @@ class AccountsMixin:
 
     # ---------- источники ----------
     def add_source(self, kind: str, target: str, title: str | None, interval_min: int, actor: str) -> dict:
-        if kind not in ("telegram", "web", "rss"):
-            raise ValueError("kind must be telegram, web or rss")
+        if kind not in SOURCE_KINDS:
+            raise ValueError(f"kind must be one of {', '.join(SOURCE_KINDS)}")
         target = target.strip()
         if kind == "telegram":
             target = re.sub(r"^(https?://)?(t\.me/)(s/)?", "", target).lstrip("@").split("/")[0]
             if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", target):
                 raise ValueError("bad telegram channel username")
+        elif kind == "instagram":  # username бизнес-аккаунта или блогера
+            target = re.sub(r"^(https?://)?(www\.)?instagram\.com/", "", target).lstrip("@").split("/")[0].lower()
+            if not re.fullmatch(r"[a-z0-9._]{1,30}", target):
+                raise ValueError("bad instagram username")
+        elif kind in ("olx", "tv"):  # olx — поисковый запрос или раздел; tv — название телеканала
+            if not 2 <= len(target) <= 120:
+                raise ValueError("target must be 2–120 characters")
         elif not re.match(r"^https?://", target):
             raise ValueError("url must start with http(s)://")
         with self._conn() as c:
@@ -287,6 +307,30 @@ class AccountsMixin:
                 raise ValueError("source already exists")
             self._log(c, actor, "source_added", None, kind=kind, target=target)
             return dict(c.execute("SELECT * FROM sources WHERE id=?", (cur.lastrowid,)).fetchone())
+
+    # ---------- телеэфир ----------
+    def add_tv_segments(self, source_id: int, segs: list[dict]) -> int:
+        """Сохранить сегменты эфира (повторные по времени начала пропускаются). Возвращает число новых."""
+        n = 0
+        with self._conn() as c:
+            for s in segs:
+                start = s["start"].isoformat() if hasattr(s["start"], "isoformat") else s["start"]
+                end = s["end"].isoformat() if hasattr(s["end"], "isoformat") else s["end"]
+                cur = c.execute("INSERT OR IGNORE INTO tv_segments(source_id, day, kind, start, end, title, lufs, post_id)"
+                                " VALUES (?,?,?,?,?,?,?,?)", (source_id, s["day"], s["kind"], start, end, s.get("title"),
+                                                             s.get("lufs"), s.get("post_id")))
+                n += cur.rowcount
+        return n
+
+    def tv_segments(self, source_id: int, day: str) -> list[dict]:
+        with self._conn() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM tv_segments WHERE source_id=? AND day=? ORDER BY start",
+                                               (source_id, day))]
+
+    def tv_days(self, source_id: int) -> list[str]:
+        with self._conn() as c:
+            return [r[0] for r in c.execute("SELECT DISTINCT day FROM tv_segments WHERE source_id=? ORDER BY day DESC",
+                                            (source_id,))]
 
     def list_sources(self) -> list[dict]:
         with self._conn() as c:
@@ -358,6 +402,13 @@ class Store(AccountsMixin):
                 if col not in cols:
                     c.execute(f"ALTER TABLE posts ADD COLUMN {col} {ddl}")
             c.execute("CREATE INDEX IF NOT EXISTS ix_posts_dup ON posts(dup_of)")
+            src_sql = (c.execute("SELECT sql FROM sqlite_master WHERE name='sources'").fetchone() or [""])[0]
+            if "'instagram'" not in src_sql:  # база старше новых типов источников: CHECK в SQLite не изменить
+                cols = "id, kind, target, title, interval_min, active, last_run_at, last_status, items_total, created_by, created_at"
+                c.execute("ALTER TABLE sources RENAME TO sources_old")
+                c.executescript(SCHEMA)  # создаёт sources с новым CHECK
+                c.execute(f"INSERT INTO sources({cols}) SELECT {cols} FROM sources_old")
+                c.execute("DROP TABLE sources_old")
         self._dup: DupIndex | None = None  # отпечатки текстов для поиска копий, строится при первом добавлении
         self._dup_lock = threading.Lock()
         if "dup_of" not in cols:  # база старше поиска копий — разметить уже собранные посты один раз

@@ -18,11 +18,13 @@ import re
 import threading
 import time
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 
 import httpx
 
+from . import demo, instagram
 from .adsignals import ad_signals
 from .pipeline import Analyzer
 from .store import Store
@@ -34,7 +36,9 @@ MAX_PHOTO_BYTES = 5 * 1024 * 1024
 MAX_VIDEO_BYTES = 50 * 1024 * 1024  # как и в media.extract_video
 # медиа качаем только с CDN Telegram: ссылки берутся из HTML канала, и чужая ссылка не должна заставить сервер
 # сходить во внутреннюю сеть (SSRF). Только https, без переходов по редиректам
-MEDIA_HOSTS = ("telesco.pe", "cdn-telegram.org", "telegram-cdn.org", "telegram.org")
+MEDIA_HOSTS = ("telesco.pe", "cdn-telegram.org", "telegram-cdn.org", "telegram.org",
+               "cdninstagram.com", "fbcdn.net")  # + CDN Instagram для официального API Meta
+DEMO_SOURCES = os.getenv("REKLAMA_DEMO_SOURCES", "1") not in ("0", "false", "no")  # демо там, где нет доступа
 PREFETCH_VIDEOS = os.getenv("REKLAMA_PREFETCH_VIDEO", "1") not in ("0", "false", "no")
 PREFETCH_MIN_SCORE = 2   # «похоже на рекламу»
 PREFETCH_PER_CYCLE = 3   # видео за один цикл сборщика (~раз в минуту)
@@ -228,6 +232,62 @@ class Crawler:
                          "url": link or src["target"], "date": get("pubDate", "{http://www.w3.org/2005/Atom}updated") or None})
         return self._ingest(src, rows)
 
+    # ---------- Instagram, OLX, ТВ: настоящий коннектор, если есть доступ, иначе демо-данные ----------
+    def crawl_instagram(self, src: dict, first: bool = False) -> int:
+        if instagram.configured():  # официальный API Meta (Business Discovery)
+            rows = instagram.fetch_business_media(self.client, src["target"], limit=25 if first else 10)
+            rows = [r for r in rows if self.store.get_post(r["id"]) is None]
+            for r in rows:
+                url = r.pop("photo_url", None)
+                if url:
+                    r["photo"] = self._download_photo(url, f"ig_{src['target']}_{r['id'].rsplit('-', 1)[-1]}")
+                    r["has_photo"] = True
+            return self._ingest(src, rows)
+        if not DEMO_SOURCES:
+            raise RuntimeError("нужен доступ к API Meta: INSTAGRAM_ACCESS_TOKEN и INSTAGRAM_USER_ID")
+        return self._ingest(src, demo.instagram_posts(src["target"], int(src.get("items_total") or 0), n=6 if first else 1))
+
+    def import_olx(self, src: dict, items: list[dict]) -> int:
+        """Объявления OLX из файла (выгрузка партнёрского API или собранные вручную): title, description, price,
+        currency, seller_type (private|business), url, date, id."""
+        rows = []
+        for it in items:
+            seller = "Бизнес (магазин)" if str(it.get("seller_type", "")).lower() in ("business", "бизнес", "biznes") else "Частное лицо"
+            price = f"{it.get('price', '')} {it.get('currency', '')}".strip()
+            text = f"{it.get('title', '').strip()}\nЦена: {price or '—'}\nПродавец: {seller}\n{(it.get('description') or '').strip()}"
+            rows.append({"id": f"olx-{it['id']}" if it.get("id") else f"olx-{_sha(text)}", "text": text.strip(),
+                         "source": "olx", "channel": f"olx:{src['target']}", "url": it.get("url"), "date": it.get("date")})
+        return self._ingest(src, rows)
+
+    def crawl_olx(self, src: dict, first: bool = False) -> int:
+        if not DEMO_SOURCES:  # живого коннектора к OLX нет: только импорт выгрузки (import_olx)
+            return 0
+        return self._ingest(src, demo.olx_listings(src["target"], int(src.get("items_total") or 0), n=8 if first else 2))
+
+    def crawl_tv(self, src: dict, first: bool = False) -> int:
+        """Эфир телеканала до текущего момента: сегменты — в tv_segments, рекламные ролики — в ленту как посты
+        (расшифровка речи проходит ту же проверку). При первом обходе — ещё и вчерашние сутки целиком."""
+        if not DEMO_SOURCES:  # реальный адаптер эфира (поток или эфирные справки) пока не подключён
+            return 0
+        from .tv import local_day
+        now = datetime.now(timezone.utc)
+        days = [local_day(now - timedelta(days=1)), local_day(now)] if first else [local_day(now)]
+        known = {s["start"] for d in days for s in self.store.tv_segments(src["id"], d)}
+        channel = src.get("title") or src["target"]
+        added = 0
+        for day in days:
+            segs = [s for s in demo.tv_day(src["target"], day) if s["start"] <= now and s["start"].isoformat() not in known]
+            rows = []
+            for s in segs:
+                s["day"] = day
+                if s["kind"] == "ad":
+                    s["post_id"] = f"{demo.DEMO_PREFIX}tv-{src['id']}-{s['start'].strftime('%Y%m%d%H%M%S')}"
+                    rows.append({"id": s["post_id"], "text": s["transcript"], "source": "tv", "channel": channel,
+                                 "url": None, "date": s["start"].isoformat()})
+            added += self._ingest(src, rows)
+            self.store.add_tv_segments(src["id"], segs)
+        return added
+
     def run_source(self, src: dict) -> tuple[int, str]:
         first = not src.get("last_run_at")
         try:
@@ -236,6 +296,12 @@ class Crawler:
                     added = self.crawl_telegram(src, pages=3 if first else 1)
                 elif src["kind"] == "web":
                     added = self.crawl_web(src)
+                elif src["kind"] == "instagram":
+                    added = self.crawl_instagram(src, first)
+                elif src["kind"] == "olx":
+                    added = self.crawl_olx(src, first)
+                elif src["kind"] == "tv":
+                    added = self.crawl_tv(src, first)
                 else:
                     added = self.crawl_rss(src)
             status = f"ok: +{added}"

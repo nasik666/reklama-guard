@@ -26,7 +26,8 @@ from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reklama.crawler import Crawler, start_background  # noqa: E402
+from reklama import instagram, tv  # noqa: E402
+from reklama.crawler import DEMO_SOURCES, Crawler, start_background  # noqa: E402
 from reklama.monitor import BudgetExceeded, Monitor, build_analyzers  # noqa: E402
 from reklama.pipeline import Analyzer  # noqa: E402
 from reklama.schema import AdInput, AnalysisResult  # noqa: E402
@@ -126,7 +127,9 @@ def _actor(user: dict) -> str:
 def health():
     an, tr = state["analyzer"], state["triage"]
     return {"ok": True, "ml": an.ml is not None, "llm": an.llm is not None, "llm_model": getattr(an.llm, "model", None),
-            "triage_model": getattr(tr.llm, "model", None), "db": str(_store().path)}
+            "triage_model": getattr(tr.llm, "model", None), "db": str(_store().path),
+            # Instagram: официальный API Meta подключён или демо-данные; OLX и ТВ пока только демо / импорт
+            "instagram_api": instagram.configured(), "demo_sources": DEMO_SOURCES}
 
 
 class LoginIn(BaseModel):
@@ -207,7 +210,7 @@ def update_user(user_id: int, d: UserPatch, user: dict = Depends(chief)):
 
 # ---------- источники (просмотр — все, изменение — начальник) ----------
 class SourceIn(BaseModel):
-    kind: Literal["telegram", "web", "rss"]
+    kind: Literal["telegram", "web", "rss", "instagram", "olx", "tv"]
     target: str = Field(min_length=3, max_length=500)
     title: str | None = Field(None, max_length=120)
     interval_min: int = Field(30, ge=5, le=1440)
@@ -244,6 +247,43 @@ def update_source(source_id: int, d: SourcePatch, user: dict = Depends(chief)):
 def delete_source(source_id: int, user: dict = Depends(chief)):
     _store().delete_source(source_id, _actor(user))
     return {"deleted": source_id}
+
+
+class OlxItem(BaseModel):
+    id: str | None = Field(None, max_length=80)
+    title: str = Field(min_length=1, max_length=300)
+    description: str | None = Field(None, max_length=6000)
+    price: str | float | None = None
+    currency: str | None = Field(None, max_length=10)
+    seller_type: str | None = Field(None, max_length=20)  # private | business
+    url: str | None = Field(None, max_length=500)
+    date: str | None = Field(None, max_length=40)
+
+
+@app.post("/sources/{source_id}/import")
+def import_items(source_id: int, items: list[OlxItem], user: dict = Depends(chief)):
+    """Импорт объявлений OLX (выгрузка партнёрского API или собранные вручную) — до 1000 за раз."""
+    src = _store().get_source(source_id)
+    if src is None or src["kind"] != "olx":
+        raise HTTPException(404, "olx source not found")
+    if len(items) > 1000:
+        raise HTTPException(413, "max 1000 items per import")
+    added = state["crawler"].import_olx(src, [i.model_dump() for i in items])
+    _store().mark_source_run(source_id, f"ok: +{added} (import)", added)
+    return {"added": added}
+
+
+@app.get("/tv/report")
+def tv_report(source_id: int, day: str | None = None, user: dict = Depends(current_user)):
+    """Отчёт по эфиру телеканала за сутки (ст. 27): доля рекламы по часам и за день, громкость, нарушения."""
+    src = _store().get_source(source_id)
+    if src is None or src["kind"] != "tv":
+        raise HTTPException(404, "tv source not found")
+    days = _store().tv_days(source_id)
+    day = day or (days[0] if days else tv.local_day())
+    rep = tv.report(_store().tv_segments(source_id, day), day)
+    return rep | {"source": {"id": src["id"], "title": src.get("title") or src["target"]}, "days": days,
+                  "demo": DEMO_SOURCES}
 
 
 @app.post("/sources/{source_id}/run")
