@@ -8,6 +8,13 @@ import { fmtDate, useStrings } from "../session";
 const TABS: FeedTab[] = ["found", "checked", "complaints", "expert", "confirmed", "rejected", "all"];
 const PAGE = 25; // постов на страницу
 const STATUSES: Status[] = ["violation", "review", "clean"];
+// кнопки фильтра: одна форма для всех; значок + подпись + число внутри, выбранная — в цвете своего статуса
+const CHIP = "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm ring-1 transition-colors";
+const STATUS_CHIP: Record<Status, { mark: string; icon: string; on: string }> = {
+  violation: { mark: "●", icon: "text-crit", on: "bg-crit-bg ring-crit/60" },
+  review: { mark: "▲", icon: "text-[#9a6a00]", on: "bg-warn-bg ring-warn" },
+  clean: { mark: "✓", icon: "text-good-text", on: "bg-good-bg ring-good/60" },
+};
 
 /** Номера страниц: 1 … 4 5 [6] 7 8 … 22 */
 function pageList(cur: number, last: number): (number | "…")[] {
@@ -247,20 +254,23 @@ export function FeedPage() {
       {/* фильтр по статусу: у кейса — вывод AI-юриста, у поста без кейса — предварительная оценка */}
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={s.feed.statusFilter}>
         <button type="button" onClick={() => set("status", "")} aria-pressed={!status}
-          className={`rounded-full px-3 py-1 text-sm ring-1 ${!status ? "bg-ink text-white ring-ink" : "bg-white text-ink ring-line hover:bg-slate-50"}`}>
+          className={`${CHIP} ${!status ? "bg-ink font-medium text-white ring-ink" : "bg-white text-ink ring-line hover:bg-slate-50"}`}>
           {s.feed.allStatuses}
-          {feed.data && <span className="tabular ml-1.5 opacity-70">
+          {feed.data && <span className="tabular opacity-70">
             {STATUSES.reduce((n, k) => n + (feed.data.status_counts?.[k] ?? 0), 0)}</span>}
         </button>
-        {STATUSES.map((k) => (
-          <button key={k} type="button" onClick={() => set("status", status === k ? "" : k)} aria-pressed={status === k}
-            className={`rounded-full ring-2 ${status === k ? "ring-brand-700" : "ring-transparent hover:ring-line"}`}>
-            <span className="inline-flex items-center gap-1">
-              <StatusBadge status={k} />
-            </span>
-            {feed.data && <span className="tabular mr-2 text-sm text-ink-2">{feed.data.status_counts?.[k] ?? 0}</span>}
-          </button>
-        ))}
+        {STATUSES.map((k) => {
+          const st = STATUS_CHIP[k];
+          const on = status === k;
+          return (
+            <button key={k} type="button" onClick={() => set("status", on ? "" : k)} aria-pressed={on}
+              className={`${CHIP} text-ink ${on ? `${st.on} font-medium ring-2` : "bg-white ring-line hover:bg-slate-50"}`}>
+              <span aria-hidden className={st.icon}>{st.mark}</span>
+              {s.status[k]}
+              {feed.data && <span className="tabular text-ink-2">{feed.data.status_counts?.[k] ?? 0}</span>}
+            </button>
+          );
+        })}
         {feed.data && (
           <span className="ml-auto text-sm text-ink-2">
             {feed.data.total > 0
