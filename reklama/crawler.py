@@ -37,7 +37,8 @@ MAX_VIDEO_BYTES = 50 * 1024 * 1024  # как и в media.extract_video
 # медиа качаем только с CDN Telegram: ссылки берутся из HTML канала, и чужая ссылка не должна заставить сервер
 # сходить во внутреннюю сеть (SSRF). Только https, без переходов по редиректам
 MEDIA_HOSTS = ("telesco.pe", "cdn-telegram.org", "telegram-cdn.org", "telegram.org",
-               "cdninstagram.com", "fbcdn.net")  # + CDN Instagram для официального API Meta
+               "cdninstagram.com", "fbcdn.net",  # + CDN Instagram для официального API Meta
+               "ytimg.com")  # обложки видео YouTube
 DEMO_SOURCES = os.getenv("REKLAMA_DEMO_SOURCES", "1") not in ("0", "false", "no")  # демо там, где нет доступа
 PREFETCH_VIDEOS = os.getenv("REKLAMA_PREFETCH_VIDEO", "1") not in ("0", "false", "no")
 PREFETCH_MIN_SCORE = 2   # «похоже на рекламу»
@@ -215,21 +216,69 @@ class Crawler:
         return self._ingest(src, [row])
 
     def crawl_rss(self, src: dict) -> int:
+        """RSS 2.0 / Atom, в том числе с пространством имён (например, xmlns="http://backend.userland.com/rss2"):
+        теги сравниваем по локальному имени."""
         r = self.client.get(src["target"])
         r.raise_for_status()
         root = ET.fromstring(r.content)  # данные ленты, не код; внешние сущности ElementTree не загружает
-        items = root.findall(".//item") or root.findall(".//{http://www.w3.org/2005/Atom}entry")
+        local = lambda el: el.tag.rsplit("}", 1)[-1]  # noqa: E731
+        items = [el for el in root.iter() if local(el) in ("item", "entry")]
         rows = []
         for it in items[:50]:
-            get = lambda *tags: next((t.text for tag in tags if (t := it.find(tag)) is not None and t.text), "")  # noqa: E731
-            link = get("link") or (it.find("{http://www.w3.org/2005/Atom}link").get("href", "")
-                                   if it.find("{http://www.w3.org/2005/Atom}link") is not None else "")
-            body = html_text(get("description", "{http://www.w3.org/2005/Atom}summary"))[1]
-            text = f"{get('title', '{http://www.w3.org/2005/Atom}title')}\n{body}".strip()
+            kids = {}
+            for ch in it:
+                kids.setdefault(local(ch), ch)
+            get = lambda *names: next((kids[n].text for n in names if n in kids and kids[n].text), "")  # noqa: E731
+            link = get("link") or (kids["link"].get("href", "") if "link" in kids else "")
+            body = html_text(get("description", "summary", "content"))[1]
+            text = f"{get('title')}\n{body}".strip()
             if len(text) < 20:
                 continue
             rows.append({"id": f"rss-{src['id']}-{_sha(link or text)}", "text": text[:6000], "source": "web", "channel": None,
-                         "url": link or src["target"], "date": get("pubDate", "{http://www.w3.org/2005/Atom}updated") or None})
+                         "url": link or src["target"], "date": get("pubDate", "updated", "published") or None})
+        return self._ingest(src, rows)
+
+    # ---------- YouTube: официальная публичная лента канала (Atom), без ключа и без входа ----------
+    def youtube_channel_id(self, target: str) -> str:
+        if target.startswith("UC") and len(target) == 24:
+            return target
+        r = self.client.get(f"https://www.youtube.com/{target}")  # страница канала: берём из неё только id
+        r.raise_for_status()
+        m = re.search(r'<link rel="canonical" href="https://www\.youtube\.com/channel/(UC[\w-]{22})"', r.text) \
+            or re.search(r'"externalId":"(UC[\w-]{22})"', r.text)
+        if not m:
+            raise RuntimeError(f"youtube channel id not found for {target}")
+        return m.group(1)
+
+    def crawl_youtube(self, src: dict) -> int:
+        """Последние видео канала (до 15): название + описание (там промокоды, ссылки, «реклама»), обложка, просмотры.
+        Сами видео не скачиваются (правила YouTube) — содержание проверяется по тексту и обложке."""
+        cid = self.youtube_channel_id(src["target"])
+        r = self.client.get("https://www.youtube.com/feeds/videos.xml", params={"channel_id": cid})
+        r.raise_for_status()
+        ns = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
+              "m": "http://search.yahoo.com/mrss/"}
+        root = ET.fromstring(r.content)  # данные ленты, не код
+        channel = (root.findtext("a:title", default="", namespaces=ns) or src["target"]).strip()
+        if channel and not src.get("title"):
+            self.store.update_source(src["id"], "crawler", title=channel[:120])
+        rows = []
+        for e in root.findall("a:entry", ns):
+            vid = e.findtext("yt:videoId", default="", namespaces=ns)
+            if not vid or self.store.get_post(f"yt-{vid}") is not None:
+                continue
+            title = e.findtext("a:title", default="", namespaces=ns).strip()
+            desc = (e.findtext("m:group/m:description", default="", namespaces=ns) or "").strip()
+            thumb = e.find("m:group/m:thumbnail", ns)
+            stats = e.find("m:group/m:community/m:statistics", ns)
+            link = e.find("a:link", ns)
+            text = f"{title}\n{desc}".strip()[:6000]
+            photo = self._download_photo(thumb.get("url"), f"yt_{vid}") if thumb is not None and thumb.get("url") else None
+            rows.append({"id": f"yt-{vid}", "text": text or "[видео без описания]", "source": "youtube", "channel": channel,
+                         "url": link.get("href") if link is not None else f"https://www.youtube.com/watch?v={vid}",
+                         "date": e.findtext("a:published", default=None, namespaces=ns),
+                         "views": int(stats.get("views")) if stats is not None and (stats.get("views") or "").isdigit() else None,
+                         "photo": photo, "has_photo": bool(photo)})
         return self._ingest(src, rows)
 
     # ---------- Instagram, OLX, ТВ: настоящий коннектор, если есть доступ, иначе демо-данные ----------
@@ -308,6 +357,8 @@ class Crawler:
                     added = self.crawl_olx(src, first)
                 elif src["kind"] == "tv":
                     added = self.crawl_tv(src, first)
+                elif src["kind"] == "youtube":
+                    added = self.crawl_youtube(src)
                 else:
                     added = self.crawl_rss(src)
             status = f"ok: +{added}"

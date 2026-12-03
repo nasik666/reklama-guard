@@ -121,7 +121,7 @@ CREATE INDEX IF NOT EXISTS ix_tv_day ON tv_segments(source_id, day);
 
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL CHECK (kind IN ('telegram', 'web', 'rss', 'instagram', 'olx', 'tv')),
+    kind TEXT NOT NULL CHECK (kind IN ('telegram', 'web', 'rss', 'instagram', 'olx', 'tv', 'youtube')),
     target TEXT NOT NULL,                      -- username канала или URL
     title TEXT,
     interval_min INTEGER NOT NULL DEFAULT 30,
@@ -154,7 +154,7 @@ def case_categories(result: AnalysisResult) -> list[str]:
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".mpeg"}
 
 
-SOURCE_KINDS = ("telegram", "web", "rss", "instagram", "olx", "tv")
+SOURCE_KINDS = ("telegram", "web", "rss", "instagram", "olx", "tv", "youtube")
 
 # «Похоже на рекламу»: рекламные сигналы (adsignals) или предварительная оценка нашла признаки. p — алиас posts
 AD_LIKE = ("p.ad_score>=2 OR EXISTS (SELECT 1 FROM analyses a WHERE a.post_id=p.id AND a.stage IN ('prelim','triage')"
@@ -294,6 +294,11 @@ class AccountsMixin:
             target = re.sub(r"^(https?://)?(www\.)?instagram\.com/", "", target).lstrip("@").split("/")[0].lower()
             if not re.fullmatch(r"[a-z0-9._]{1,30}", target):
                 raise ValueError("bad instagram username")
+        elif kind == "youtube":  # @handle, ссылка на канал или id канала (UC…)
+            m = re.search(r"(UC[\w-]{22})", target) or re.search(r"@([\w.-]{3,100})", target)
+            if not m:
+                raise ValueError("youtube: @handle, channel link or channel id (UC…)")
+            target = m.group(1) if m.group(1).startswith("UC") and len(m.group(1)) == 24 else "@" + m.group(1).lstrip("@")
         elif kind in ("olx", "tv"):  # olx — поисковый запрос или раздел; tv — название телеканала
             if not 2 <= len(target) <= 120:
                 raise ValueError("target must be 2–120 characters")
@@ -403,7 +408,7 @@ class Store(AccountsMixin):
                     c.execute(f"ALTER TABLE posts ADD COLUMN {col} {ddl}")
             c.execute("CREATE INDEX IF NOT EXISTS ix_posts_dup ON posts(dup_of)")
             src_sql = (c.execute("SELECT sql FROM sqlite_master WHERE name='sources'").fetchone() or [""])[0]
-            if "'instagram'" not in src_sql:  # база старше новых типов источников: CHECK в SQLite не изменить
+            if "'youtube'" not in src_sql:  # база старше новых типов источников: CHECK в SQLite не изменить
                 cols = "id, kind, target, title, interval_min, active, last_run_at, last_status, items_total, created_by, created_at"
                 c.execute("ALTER TABLE sources RENAME TO sources_old")
                 c.executescript(SCHEMA)  # создаёт sources с новым CHECK

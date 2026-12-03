@@ -210,7 +210,7 @@ def update_user(user_id: int, d: UserPatch, user: dict = Depends(chief)):
 
 # ---------- источники (просмотр — все, изменение — начальник) ----------
 class SourceIn(BaseModel):
-    kind: Literal["telegram", "web", "rss", "instagram", "olx", "tv"]
+    kind: Literal["telegram", "web", "rss", "instagram", "olx", "tv", "youtube"]
     target: str = Field(min_length=3, max_length=500)
     title: str | None = Field(None, max_length=120)
     interval_min: int = Field(30, ge=5, le=1440)

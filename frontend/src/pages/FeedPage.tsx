@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Camera, ExternalLink, FileText, Film, Globe, Layers, Megaphone, Rss, Search, Send, ShieldCheck, ShoppingBag, Sparkles,
+  AlertTriangle, Camera, ExternalLink, FileText, Film, Globe, Layers, Megaphone, MonitorPlay, Rss, Search, Send, ShieldCheck, ShoppingBag, Sparkles,
   TriangleAlert, Tv,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -16,13 +16,13 @@ const PER_OPTIONS = [20, 25, 50];
 function SourceCell({ item }: { item: FeedItem }) {
   const s = useStrings();
   const kind = item.origin === "complaint" ? "complaint" : item.source_kind ?? item.source ?? "web";
-  const Icon = { telegram: Send, web: Globe, rss: Rss, complaint: Megaphone, instagram: Camera, olx: ShoppingBag, tv: Tv }[kind] ?? Globe;
+  const Icon = { telegram: Send, web: Globe, rss: Rss, complaint: Megaphone, instagram: Camera, olx: ShoppingBag, tv: Tv, youtube: MonitorPlay }[kind] ?? Globe;
   const bg = {
     telegram: "bg-[#2aabee] text-white", instagram: "bg-gradient-to-br from-[#f58529] via-[#dd2a7b] to-[#8134af] text-white",
-    olx: "bg-[#002f34] text-[#23e5db]", tv: "bg-violet text-white",
+    olx: "bg-[#002f34] text-[#23e5db]", tv: "bg-violet text-white", youtube: "bg-[#ff0033] text-white", rss: "bg-[#f26522] text-white",
   }[kind] ?? "bg-slate-100 text-ink-2";
   const ch = item.channel?.replace(/^olx:/, "");
-  const who = ch ? (kind === "olx" ? `OLX: ${ch}` : kind === "tv" ? ch : `@${ch}`) : item.source_title ?? s.feed.kind[kind] ?? kind;
+  const who = ch ? (kind === "olx" ? `OLX: ${ch}` : kind === "tv" || kind === "youtube" ? ch : `@${ch}`) : item.source_title ?? s.feed.kind[kind] ?? kind;
   return (
     <span className="flex min-w-0 items-center gap-2">
       <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${bg}`}>

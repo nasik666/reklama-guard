@@ -1,16 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Globe, Pause, Play, Plus, RefreshCw, Rss, Search, Send, ShoppingBag, Trash2, Tv, Upload, X } from "lucide-react";
+import { Camera, Globe, MonitorPlay, Pause, Play, Plus, RefreshCw, Rss, Search, Send, ShoppingBag, Trash2, Tv, Upload, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, type Source, type SourceKind } from "../api";
 import { Card, ErrorBox, Loading, PageHeader, TableFooter } from "../components/ui";
 import { fmtDateTime, useIsChief, useStrings } from "../session";
 
-const KIND_ICON = { telegram: Send, web: Globe, rss: Rss, instagram: Camera, olx: ShoppingBag, tv: Tv } as const;
-const KINDS: SourceKind[] = ["telegram", "instagram", "olx", "tv", "web", "rss"];
+const KIND_ICON = { telegram: Send, web: Globe, rss: Rss, instagram: Camera, olx: ShoppingBag, tv: Tv, youtube: MonitorPlay } as const;
+const KINDS: SourceKind[] = ["telegram", "youtube", "rss", "instagram", "olx", "tv", "web"];
 const KIND_BG: Partial<Record<SourceKind, string>> = {
   telegram: "bg-[#2aabee] text-white", instagram: "bg-gradient-to-br from-[#f58529] via-[#dd2a7b] to-[#8134af] text-white",
-  olx: "bg-[#002f34] text-[#23e5db]", tv: "bg-violet text-white",
+  olx: "bg-[#002f34] text-[#23e5db]", tv: "bg-violet text-white", youtube: "bg-[#ff0033] text-white", rss: "bg-[#f26522] text-white",
 };
 const PER = 25;
 

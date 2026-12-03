@@ -178,5 +178,71 @@
   "target": "uybor",
   "title": "Uybor.uz (недвижимость)",
   "interval_min": 30
+ },
+ {
+  "kind": "rss",
+  "target": "https://kun.uz/news/rss",
+  "title": "Kun.uz — RSS",
+  "interval_min": 60
+ },
+ {
+  "kind": "rss",
+  "target": "https://www.gazeta.uz/ru/rss/",
+  "title": "Газета.uz — RSS",
+  "interval_min": 60
+ },
+ {
+  "kind": "rss",
+  "target": "https://daryo.uz/feed/",
+  "title": "Daryo.uz — RSS",
+  "interval_min": 60
+ },
+ {
+  "kind": "rss",
+  "target": "https://www.spot.uz/rss/",
+  "title": "Spot.uz — RSS",
+  "interval_min": 60
+ },
+ {
+  "kind": "rss",
+  "target": "https://uza.uz/ru/rss",
+  "title": "UzA (Национальное информагентство) — RSS",
+  "interval_min": 60
+ },
+ {
+  "kind": "rss",
+  "target": "https://podrobno.uz/rss/",
+  "title": "Podrobno.uz — RSS",
+  "interval_min": 60
+ },
+ {
+  "kind": "rss",
+  "target": "https://www.uzdaily.uz/ru/rss/",
+  "title": "UzDaily — RSS",
+  "interval_min": 60
+ },
+ {
+  "kind": "youtube",
+  "target": "@ZortvUz",
+  "title": "ZO'R TV — YouTube",
+  "interval_min": 60
+ },
+ {
+  "kind": "youtube",
+  "target": "@SevimliTV",
+  "title": "Sevimli TV — YouTube",
+  "interval_min": 60
+ },
+ {
+  "kind": "youtube",
+  "target": "@MilliyTV",
+  "title": "Milliy TV — YouTube",
+  "interval_min": 60
+ },
+ {
+  "kind": "youtube",
+  "target": "@uzreport",
+  "title": "UZREPORT TV — YouTube",
+  "interval_min": 60
  }
 ]

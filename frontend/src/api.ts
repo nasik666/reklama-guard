@@ -271,7 +271,7 @@ export interface User {
   created_at: string;
 }
 
-export type SourceKind = "telegram" | "web" | "rss" | "instagram" | "olx" | "tv";
+export type SourceKind = "telegram" | "web" | "rss" | "instagram" | "olx" | "tv" | "youtube";
 
 export interface Source {
   id: number;

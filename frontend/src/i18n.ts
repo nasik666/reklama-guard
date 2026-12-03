@@ -74,7 +74,7 @@ const ru = {
     found: (n: number) => `Найдено: ${n}`,
     ai: (used: number, limit: number) => `AI-разборов сегодня: ${used} из ${limit}`,
     limit: "Дневной лимит AI-разборов исчерпан — обратитесь к начальнику",
-    kind: { telegram: "Telegram", web: "Сайт", rss: "RSS", complaint: "Жалоба", instagram: "Instagram", olx: "OLX", tv: "ТВ" } as Record<string, string>,
+    kind: { telegram: "Telegram", web: "Сайт", rss: "RSS", complaint: "Жалоба", instagram: "Instagram", olx: "OLX", tv: "ТВ", youtube: "YouTube" } as Record<string, string>,
     hint: "Сборщик круглосуточно обходит источники. Пост можно посмотреть бесплатно; AI-юрист проверяет его по кнопке «Проверить AI-юристом».",
   },
   post: {
@@ -235,9 +235,9 @@ const ru = {
   sources: {
     title: "Источники мониторинга",
     hint: "Публичные Telegram-каналы, страницы сайтов и RSS-ленты. Сборщик обходит их по расписанию, без аккаунта.",
-    kind: { telegram: "Telegram-канал", web: "Страница сайта", rss: "RSS-лента", instagram: "Instagram-аккаунт", olx: "OLX: поиск", tv: "Телеканал" } as Record<string, string>,
+    kind: { telegram: "Telegram-канал", web: "Страница сайта", rss: "RSS-лента", instagram: "Instagram-аккаунт", olx: "OLX: поиск", tv: "Телеканал", youtube: "YouTube-канал" } as Record<string, string>,
     placeholder: { telegram: "@channel или https://t.me/…", web: "https://…", rss: "https://…/rss", instagram: "@username бизнес-аккаунта или блогера",
-      olx: "поисковый запрос: iphone, kvartira…", tv: "название телеканала" } as Record<string, string>,
+      olx: "поисковый запрос: iphone, kvartira…", tv: "название телеканала", youtube: "@канал или ссылка youtube.com/@…" } as Record<string, string>,
     demo: "демо",
     demoHint: "Демо-данные: доступа к источнику пока нет, система работает на синтетике в том же формате",
     importJson: "Импорт JSON",
@@ -368,7 +368,7 @@ const uz: Strings = {
     found: (n: number) => `Topildi: ${n}`,
     ai: (used: number, limit: number) => `Bugungi AI tahlillari: ${used} / ${limit}`,
     limit: "Kunlik AI tahlillari limiti tugadi — rahbarga murojaat qiling",
-    kind: { telegram: "Telegram", web: "Sayt", rss: "RSS", complaint: "Shikoyat", instagram: "Instagram", olx: "OLX", tv: "TV" } as Record<string, string>,
+    kind: { telegram: "Telegram", web: "Sayt", rss: "RSS", complaint: "Shikoyat", instagram: "Instagram", olx: "OLX", tv: "TV", youtube: "YouTube" } as Record<string, string>,
     hint: "Yig'uvchi manbalarni kechayu kunduz aylanib chiqadi. Postni bepul ko'rish mumkin; AI-yurist uni «AI-yurist bilan tekshirish» tugmasi orqali tekshiradi.",
   },
   post: {
@@ -529,9 +529,9 @@ const uz: Strings = {
   sources: {
     title: "Monitoring manbalari",
     hint: "Ochiq Telegram-kanallar, sayt sahifalari va RSS-lentalar. Yig'uvchi ularni jadval bo'yicha, akkauntsiz aylanib chiqadi.",
-    kind: { telegram: "Telegram kanali", web: "Sayt sahifasi", rss: "RSS lenta", instagram: "Instagram akkaunti", olx: "OLX: qidiruv", tv: "Telekanal" } as Record<string, string>,
+    kind: { telegram: "Telegram kanali", web: "Sayt sahifasi", rss: "RSS lenta", instagram: "Instagram akkaunti", olx: "OLX: qidiruv", tv: "Telekanal", youtube: "YouTube kanali" } as Record<string, string>,
     placeholder: { telegram: "@channel yoki https://t.me/…", web: "https://…", rss: "https://…/rss", instagram: "biznes akkaunt yoki blogerning @username'i",
-      olx: "qidiruv so'rovi: iphone, kvartira…", tv: "telekanal nomi" } as Record<string, string>,
+      olx: "qidiruv so'rovi: iphone, kvartira…", tv: "telekanal nomi", youtube: "@kanal yoki youtube.com/@… havolasi" } as Record<string, string>,
     demo: "demo",
     demoHint: "Demo ma'lumotlar: manbaga hozircha kirish yo'q, tizim shu formatdagi sintetik ma'lumotlarda ishlaydi",
     importJson: "JSON import",

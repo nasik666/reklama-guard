@@ -130,3 +130,36 @@ def test_old_sources_table_migrates_to_new_kinds(tmp_path):
 def test_measure_loudness_on_real_file():
     lufs = tv.measure_loudness(ROOT / "data" / "test_media" / "vid_casino.mp4")
     assert lufs is not None and -70 < lufs < 0
+
+
+YT_FEED = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <title>ZO'R TV</title>
+ <entry><yt:videoId>abc123XYZ00</yt:videoId><title>Shou 15-son</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=abc123XYZ00"/><published>2026-12-02T15:00:00+00:00</published>
+  <media:group><media:description>Homiy: 1xBet — promokod ZORTV, bonus 200%!</media:description>
+   <media:thumbnail url="https://i1.ytimg.com/vi/abc123XYZ00/hqdefault.jpg" width="480" height="360"/>
+   <media:community><media:statistics views="45210"/></media:community></media:group></entry>
+</feed>"""
+
+
+def test_youtube_channel_by_handle_official_feed(tmp_path):
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/@ZortvUz":
+            return httpx.Response(200, text='<link rel="canonical" href="https://www.youtube.com/channel/UCisKdSbTsPt16yGuN4iNgrA">')
+        if req.url.path == "/feeds/videos.xml":
+            assert req.url.params["channel_id"] == "UCisKdSbTsPt16yGuN4iNgrA"
+            return httpx.Response(200, content=YT_FEED.encode())
+        if req.url.host == "i1.ytimg.com":
+            return httpx.Response(200, content=b"\xff\xd8jpeg", headers={"content-type": "image/jpeg"})
+        return httpx.Response(404)
+    store = Store(tmp_path / "yt.db")
+    src = store.add_source("youtube", "https://www.youtube.com/@ZortvUz/videos", None, 60, "t")
+    assert src["target"] == "@ZortvUz"
+    cr = Crawler(store, Analyzer(ml_path=None, use_llm=False), media_dir=tmp_path / "m",
+                 client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert cr.crawl_youtube(src) == 1 and cr.crawl_youtube(store.get_source(src["id"])) == 0   # без дублей
+    p = store.get_post("yt-abc123XYZ00")
+    assert "1xBet" in p["text"] and p["views"] == 45210 and p["source"] == "youtube" and Path(p["photo_path"]).exists()
+    assert store.get_source(src["id"])["title"] == "ZO'R TV"
+    assert store.add_source("youtube", "UCFVnOdIXSURzhSQLQhrILWQ", None, 60, "t")["target"] == "UCFVnOdIXSURzhSQLQhrILWQ"
