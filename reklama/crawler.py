@@ -245,7 +245,9 @@ class Crawler:
             return self._ingest(src, rows)
         if not DEMO_SOURCES:
             raise RuntimeError("нужен доступ к API Meta: INSTAGRAM_ACCESS_TOKEN и INSTAGRAM_USER_ID")
-        return self._ingest(src, demo.instagram_posts(src["target"], int(src.get("items_total") or 0), n=6 if first else 1))
+        # синтетику нельзя приписывать реальному аккаунту: в демо-режиме имя всегда с префиксом demo_
+        name = src["target"] if src["target"].startswith("demo") else f"demo_{src['target']}"
+        return self._ingest(src, demo.instagram_posts(name, int(src.get("items_total") or 0), n=6 if first else 1))
 
     def import_olx(self, src: dict, items: list[dict]) -> int:
         """Объявления OLX из файла (выгрузка партнёрского API или собранные вручную): title, description, price,
@@ -274,16 +276,20 @@ class Crawler:
         days = [local_day(now - timedelta(days=1)), local_day(now)] if first else [local_day(now)]
         known = {s["start"] for d in days for s in self.store.tv_segments(src["id"], d)}
         channel = src.get("title") or src["target"]
+        if not channel.lower().startswith("demo"):  # синтетический эфир нельзя приписывать реальному телеканалу
+            channel = f"Demo · {channel}"
         added = 0
         for day in days:
             segs = [s for s in demo.tv_day(src["target"], day) if s["start"] <= now and s["start"].isoformat() not in known]
-            rows = []
+            rows, seen = [], set()
             for s in segs:
                 s["day"] = day
-                if s["kind"] == "ad":
-                    s["post_id"] = f"{demo.DEMO_PREFIX}tv-{src['id']}-{s['start'].strftime('%Y%m%d%H%M%S')}"
-                    rows.append({"id": s["post_id"], "text": s["transcript"], "source": "tv", "channel": channel,
-                                 "url": None, "date": s["start"].isoformat()})
+                if s["kind"] == "ad":  # ролик (креатив) — один пост; каждый выход в эфир ссылается на него
+                    s["post_id"] = f"{demo.DEMO_PREFIX}tv-{src['id']}-{day}-{s['creative']}"
+                    if s["post_id"] not in seen:
+                        seen.add(s["post_id"])
+                        rows.append({"id": s["post_id"], "text": s["transcript"], "source": "tv", "channel": channel,
+                                     "url": None, "date": s["start"].isoformat()})
             added += self._ingest(src, rows)
             self.store.add_tv_segments(src["id"], segs)
         return added

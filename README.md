@@ -28,7 +28,17 @@
    разбора. **Связи нарушителей**: один контакт в рекламе разных каналов.
 8. **Аккаунты**: начальник (всё) и инспекторы (лента и кейсы). Интерфейс RU / UZ / ЎЗ.
 
-ТВ — только план: [docs/research/tv_monitoring.md](docs/research/tv_monitoring.md) (доля рекламы и громкость по ст. 27).
+9. **Instagram, OLX, телевидение** — каркас на будущее, работает уже сейчас:
+   - **Instagram** — коннектор к официальному API Meta (Business Discovery): включается переменными
+     `INSTAGRAM_ACCESS_TOKEN` и `INSTAGRAM_USER_ID`. Без токена — демо-посты.
+   - **OLX** — импорт объявлений из JSON (кнопка на странице «Источники»), иначе демо. Продавец (частное лицо / бизнес)
+     пишется в текст: частные объявления по ст. 2 п. 5 не реклама.
+   - **Телевидение** (отдельная вкладка) — отчёт по ст. 27: доля рекламы по часам (≤ 20%) и за сутки (≤ 15%), громкость
+     рекламы относительно передачи, прерывание передач короче 10 минут. Громкость записи меряется по EBU R128 через
+     ffmpeg (`reklama/tv.py`). Ролики эфира попадают в ленту и проверяются как посты. Эфир пока синтетический.
+   - Демо-данные помечены «демо»; в демо-режиме имена получают префикс `demo`, чтобы синтетику нельзя было приписать
+     реальному аккаунту или телеканалу. Выключить демо: `REKLAMA_DEMO_SOURCES=0`. Подробнее:
+     [docs/research/tv_monitoring.md](docs/research/tv_monitoring.md).
 
 ## Качество (честно)
 
@@ -80,6 +90,8 @@ make web-lan                  # кабинет в локальной сети: h
 | `REKLAMA_CRAWLER` | `1` | `0` — не запускать сборщик |
 | `REKLAMA_PREFETCH_VIDEO` | `1` | `0` — не качать видео заранее (мобильный интернет) |
 | `REKLAMA_DB` | `data/reklama.db` | файл SQLite |
+| `REKLAMA_DEMO_SOURCES` | `1` | демо-данные для Instagram без токена, OLX и ТВ; `0` — выключить |
+| `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`, `INSTAGRAM_GRAPH_VERSION` | —, —, `v23.0` | официальный API Meta (Business Discovery) |
 | `TELEGRAM_BOT_TOKEN`, `REKLAMA_API_URL`, `BOT_DAILY_LIMIT`, `TELEGRAM_PROXY` | — | бот |
 | `REKLAMA_WHISPER_MODEL`, `REKLAMA_VIDEO_FRAMES` | `whisper-large-v3-turbo`, `4` | видео |
 
@@ -175,7 +187,7 @@ make web-lan                  # кабинет в локальной сети: h
 
 ```
 reklama/   ядро: taxonomy · normalize · rules · ml · llm · law · pipeline · schema · store · crawler · telegram_web ·
-           adsignals · entities · dedup · media · monitor · warning · costs
+           adsignals · entities · dedup · media · monitor · warning · costs · instagram · tv · demo
 apps/      api (FastAPI) · bot (aiogram, жалобы) · labeler (Streamlit, разметка)
 frontend/  React 19 + Vite: вход · лента · пост · кейс · аналитика · связи · источники · пользователи (RU / UZ / ЎЗ)
 scripts/   см. таблицу выше

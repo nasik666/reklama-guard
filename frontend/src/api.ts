@@ -204,6 +204,21 @@ export interface Health {
   llm: boolean;
   llm_model: string | null;
   triage_model: string | null;
+  instagram_api: boolean; // официальный API Meta подключён (иначе Instagram — демо-данные)
+  demo_sources: boolean;
+}
+
+export interface TvSpot { start: string; seconds: number; lufs: number | null; title: string | null; post_id: string | null }
+export interface TvBreak {
+  start: string; end: string; seconds: number; spots: TvSpot[]; program: string | null; program_lufs: number | null;
+  ad_lufs: number | null; delta_lu: number | null; too_loud: boolean; short_program: boolean;
+}
+export interface TvViolation { kind: "hour_share" | "day_share" | "loudness" | "short_program"; article: number; hour?: number; start?: string; value: number; limit: number }
+export interface TvReport {
+  day: string; days: string[]; demo: boolean; source: { id: number; title: string };
+  hours: { hour: number; ad_seconds: number; air_seconds: number; share: number }[];
+  ad_seconds: number; air_seconds: number; day_share: number; breaks: TvBreak[]; violations: TvViolation[];
+  limits: { hour: number; day: number; loudness_lu: number; min_program_min: number };
 }
 
 export class ApiError extends Error {
@@ -256,9 +271,11 @@ export interface User {
   created_at: string;
 }
 
+export type SourceKind = "telegram" | "web" | "rss" | "instagram" | "olx" | "tv";
+
 export interface Source {
   id: number;
-  kind: "telegram" | "web" | "rss";
+  kind: SourceKind;
   target: string;
   title: string | null;
   interval_min: number;
@@ -375,6 +392,9 @@ export const api = {
     request<Source>(`/sources/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteSource: (id: number) => request<{ deleted: number }>(`/sources/${id}`, { method: "DELETE" }),
   runSource: (id: number) => request<{ added: number; status: string }>(`/sources/${id}/run`, { method: "POST" }),
+  importSource: (id: number, items: unknown[]) =>
+    request<{ added: number }>(`/sources/${id}/import`, { method: "POST", body: JSON.stringify(items) }),
+  tvReport: (sourceId: number, day?: string) => request<TvReport>(`/tv/report${qs({ source_id: sourceId, day })}`),
   users: () => request<User[]>("/users"),
   addUser: (body: { username: string; full_name: string; role: Role; password: string }) =>
     request<User>("/users", { method: "POST", body: JSON.stringify(body) }),

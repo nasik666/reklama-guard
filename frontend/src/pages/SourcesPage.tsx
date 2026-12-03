@@ -1,12 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Globe, Pause, Play, Plus, RefreshCw, Rss, Search, Send, Trash2, X } from "lucide-react";
+import { Camera, Globe, Pause, Play, Plus, RefreshCw, Rss, Search, Send, ShoppingBag, Trash2, Tv, Upload, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { api, type Source } from "../api";
+import { api, type Source, type SourceKind } from "../api";
 import { Card, ErrorBox, Loading, PageHeader, TableFooter } from "../components/ui";
 import { fmtDateTime, useIsChief, useStrings } from "../session";
 
-const KIND_ICON = { telegram: Send, web: Globe, rss: Rss } as const;
+const KIND_ICON = { telegram: Send, web: Globe, rss: Rss, instagram: Camera, olx: ShoppingBag, tv: Tv } as const;
+const KINDS: SourceKind[] = ["telegram", "instagram", "olx", "tv", "web", "rss"];
+const KIND_BG: Partial<Record<SourceKind, string>> = {
+  telegram: "bg-[#2aabee] text-white", instagram: "bg-gradient-to-br from-[#f58529] via-[#dd2a7b] to-[#8134af] text-white",
+  olx: "bg-[#002f34] text-[#23e5db]", tv: "bg-violet text-white",
+};
 const PER = 25;
 
 function StatusPill({ src }: { src: Source }) {
@@ -27,6 +32,18 @@ export function SourcesPage() {
   const chief = useIsChief();
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ["sources"], queryFn: api.sources, refetchInterval: 20_000 });
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, staleTime: 60_000 });
+  // демо: Instagram без токена Meta, OLX и ТВ без подключённого доступа
+  const isDemo = (k: SourceKind) => (k === "instagram" ? !health.data?.instagram_api : k === "olx" || k === "tv") && !!health.data?.demo_sources;
+  const [importMsg, setImportMsg] = useState<string | null>(null);
+  const importFile = useMutation({
+    mutationFn: async (v: { id: number; file: File }) => {
+      const items = JSON.parse(await v.file.text());
+      return api.importSource(v.id, Array.isArray(items) ? items : [items]);
+    },
+    onSuccess: (r) => { setImportMsg(s.sources.imported(r.added)); refresh(); },
+    onError: (e) => setImportMsg(e instanceof Error ? e.message : String(e)),
+  });
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["sources"] });
     void qc.invalidateQueries({ queryKey: ["feed"] });
@@ -91,12 +108,12 @@ export function SourcesPage() {
             <label className="text-sm">
               <span className="mb-1 block text-ink-2">{s.sources.kind.telegram.split(" ")[0]}</span>
               <select value={kind} onChange={(e) => setKind(e.target.value as Source["kind"])} className={field}>
-                {(["telegram", "web", "rss"] as const).map((k) => <option key={k} value={k}>{s.sources.kind[k]}</option>)}
+                {KINDS.map((k) => <option key={k} value={k}>{s.sources.kind[k]}</option>)}
               </select>
             </label>
             <label className="min-w-64 flex-1 text-sm">
               <span className="mb-1 block text-ink-2">{s.sources.target}</span>
-              <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={s.sources.targetPh} className={`${field} w-full`} />
+              <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={s.sources.placeholder[kind]} className={`${field} w-full`} />
             </label>
             <label className="text-sm">
               <span className="mb-1 block text-ink-2">{s.sources.name}</span>
@@ -134,9 +151,10 @@ export function SourcesPage() {
             </select>
             <select value={kindFilter} onChange={(e) => { setKindFilter(e.target.value); setPage(1); }} className={field} aria-label={s.sources.allKinds}>
               <option value="">{s.sources.allKinds}</option>
-              {(["telegram", "web", "rss"] as const).map((k) => <option key={k} value={k}>{s.sources.kind[k]}</option>)}
+              {KINDS.map((k) => <option key={k} value={k}>{s.sources.kind[k]}</option>)}
             </select>
           </div>
+          {importMsg && <p className="mx-4 mb-3 rounded-lg bg-brand-50 px-3 py-2 text-sm">{importMsg}</p>}
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-ink-2">
@@ -156,13 +174,21 @@ export function SourcesPage() {
                     <tr key={src.id} className={`border-t border-line hover:bg-brand-50/40 ${src.active ? "" : "opacity-60"}`}>
                       <td className="py-3 pl-4 pr-3">
                         <span className="flex items-center gap-2.5">
-                          <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${src.kind === "telegram" ? "bg-[#2aabee] text-white" : "bg-slate-100 text-ink-2"}`}>
+                          <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${KIND_BG[src.kind] ?? "bg-slate-100 text-ink-2"}`}>
                             <Icon className="h-3.5 w-3.5" aria-hidden />
                           </span>
                           <span className="min-w-0">
-                            <Link to={`/?tab=all&source=${src.id}&all=1`} className="block truncate font-semibold hover:underline">{src.title || src.target}</Link>
+                            <span className="flex items-center gap-2">
+                              <Link to={src.kind === "tv" ? `/tv?source=${src.id}` : `/?tab=all&source=${src.id}&all=1`}
+                                className="truncate font-semibold hover:underline">{src.title || src.target}</Link>
+                              {isDemo(src.kind) && (
+                                <span title={s.sources.demoHint} className="shrink-0 rounded-full bg-violet-bg px-2 py-0.5 text-[11px] font-semibold uppercase text-violet">
+                                  {s.sources.demo}
+                                </span>
+                              )}
+                            </span>
                             <span className="block truncate text-xs text-ink-2">
-                              {src.kind === "telegram" ? `@${src.target}` : src.target} · {src.interval_min} мин
+                              {s.sources.kind[src.kind]} · {src.kind === "telegram" || src.kind === "instagram" ? `@${src.target}` : src.target} · {src.interval_min} мин
                             </span>
                           </span>
                         </span>
@@ -173,6 +199,14 @@ export function SourcesPage() {
                       <td className="tabular px-3 py-3 text-right font-semibold">{src.ad_like}</td>
                       {chief && (
                         <td className="whitespace-nowrap py-3 pl-3 pr-4 text-right">
+                          {src.kind === "olx" && (
+                            <label title={s.sources.importJson} className={`${iconBtn} inline-block cursor-pointer text-brand-700`}>
+                              <Upload className="h-4 w-4" aria-hidden />
+                              <span className="sr-only">{s.sources.importJson}</span>
+                              <input type="file" accept="application/json,.json" className="hidden"
+                                onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile.mutate({ id: src.id, file: f }); e.target.value = ""; }} />
+                            </label>
+                          )}
                           <button type="button" disabled={running === src.id} onClick={() => run.mutate(src.id)} title={s.sources.run}
                             aria-label={s.sources.run} className={`${iconBtn} text-brand-700`}>
                             <RefreshCw className={`h-4 w-4 ${running === src.id ? "animate-spin" : ""}`} aria-hidden />

@@ -280,7 +280,9 @@ def tv_report(source_id: int, day: str | None = None, user: dict = Depends(curre
     if src is None or src["kind"] != "tv":
         raise HTTPException(404, "tv source not found")
     days = _store().tv_days(source_id)
-    day = day or (days[0] if days else tv.local_day())
+    if not day:  # по умолчанию — последние полные сутки эфира (сегодняшние ещё идут), иначе самый свежий день
+        full = [d for d in days if tv.report(_store().tv_segments(source_id, d), d)["air_seconds"] >= 20 * 3600]
+        day = full[0] if full else (days[0] if days else tv.local_day())
     rep = tv.report(_store().tv_segments(source_id, day), day)
     return rep | {"source": {"id": src["id"], "title": src.get("title") or src["target"]}, "days": days,
                   "demo": DEMO_SOURCES}

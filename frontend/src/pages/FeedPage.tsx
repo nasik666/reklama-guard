@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, ExternalLink, FileText, Film, Globe, Layers, Megaphone, Rss, Search, Send, ShieldCheck, Sparkles, TriangleAlert,
+  AlertTriangle, Camera, ExternalLink, FileText, Film, Globe, Layers, Megaphone, Rss, Search, Send, ShieldCheck, ShoppingBag, Sparkles,
+  TriangleAlert, Tv,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -15,14 +16,24 @@ const PER_OPTIONS = [20, 25, 50];
 function SourceCell({ item }: { item: FeedItem }) {
   const s = useStrings();
   const kind = item.origin === "complaint" ? "complaint" : item.source_kind ?? item.source ?? "web";
-  const Icon = { telegram: Send, web: Globe, rss: Rss, complaint: Megaphone }[kind] ?? Globe;
-  const who = item.channel ? `@${item.channel}` : item.source_title ?? s.feed.kind[kind] ?? kind;
+  const Icon = { telegram: Send, web: Globe, rss: Rss, complaint: Megaphone, instagram: Camera, olx: ShoppingBag, tv: Tv }[kind] ?? Globe;
+  const bg = {
+    telegram: "bg-[#2aabee] text-white", instagram: "bg-gradient-to-br from-[#f58529] via-[#dd2a7b] to-[#8134af] text-white",
+    olx: "bg-[#002f34] text-[#23e5db]", tv: "bg-violet text-white",
+  }[kind] ?? "bg-slate-100 text-ink-2";
+  const ch = item.channel?.replace(/^olx:/, "");
+  const who = ch ? (kind === "olx" ? `OLX: ${ch}` : kind === "tv" ? ch : `@${ch}`) : item.source_title ?? s.feed.kind[kind] ?? kind;
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${kind === "telegram" ? "bg-[#2aabee] text-white" : "bg-slate-100 text-ink-2"}`}>
+      <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${bg}`}>
         <Icon className="h-3.5 w-3.5" aria-hidden />
       </span>
-      <span className="truncate text-sm">{who}</span>
+      <span className="min-w-0">
+        <span className="block truncate text-sm">{who}</span>
+        {item.post_id.startsWith("demo-") && (
+          <span title={s.sources.demoHint} className="text-[10px] font-semibold uppercase text-violet">{s.sources.demo}</span>
+        )}
+      </span>
     </span>
   );
 }

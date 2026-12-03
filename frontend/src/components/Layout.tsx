@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, ChevronDown, LogOut, Network, Newspaper, Radio, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { BarChart3, ChevronDown, LogOut, Network, Newspaper, Radio, ShieldCheck, Sparkles, Tv, Users } from "lucide-react";
 import { NavLink, Outlet } from "react-router";
 import { api } from "../api";
 import { LANG_LABEL, type Lang } from "../i18n";
@@ -30,6 +30,7 @@ export function Layout() {
     { to: "/", label: s.nav.feed, icon: Newspaper, end: true, badge: counts.data?.found },
     { to: "/dashboard", label: s.nav.dashboard, icon: BarChart3 },
     { to: "/links", label: s.nav.links, icon: Network },
+    { to: "/tv", label: s.nav.tv, icon: Tv },
     { to: "/sources", label: s.nav.sources, icon: Radio },
     ...(chief ? [{ to: "/users", label: s.nav.users, icon: Users }] : []),
   ];

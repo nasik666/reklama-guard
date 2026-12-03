@@ -12,6 +12,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { FeedPage } from "./pages/FeedPage";
 import { LinksPage } from "./pages/LinksPage";
 import { PostPage } from "./pages/PostPage";
+import { TvPage } from "./pages/TvPage";
 import { LoginPage } from "./pages/LoginPage";
 import { SourcesPage } from "./pages/SourcesPage";
 import { UsersPage } from "./pages/UsersPage";
@@ -57,6 +58,7 @@ const router = createBrowserRouter([
       { path: "/", element: <FeedPage /> },
       { path: "/cases/:id", element: <CasePage /> },
       { path: "/posts/:id", element: <PostPage /> },
+      { path: "/tv", element: <TvPage /> },
       { path: "/dashboard", element: <DashboardPage /> },
       { path: "/links", element: <LinksPage /> },
       { path: "/sources", element: <SourcesPage /> },
