@@ -10,6 +10,16 @@
 
 > Команде: как подключиться к демо-серверу и что проверить — [docs/TEAM_GUIDE.md](docs/TEAM_GUIDE.md).
 
+## Команда
+
+| Участник | GitHub |
+|---|---|
+| Plaxov Ilya | [nasik666](https://github.com/nasik666) |
+| Axunova Beqiyos | [R0ai0N](https://github.com/R0ai0N) |
+| Begiyev Sunnatillo | [Devel-666](https://github.com/Devel-666) |
+| Allanazarov Hasanboy | [JJRSOSA](https://github.com/JJRSOSA) |
+| Amanbayeva Jamila | — |
+
 ## Как работает
 
 1. **Сборщик 24/7** обходит источники: публичные Telegram-каналы через `t.me/s/` (без аккаунта), **YouTube-каналы**
