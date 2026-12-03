@@ -294,6 +294,8 @@ export interface FeedItem {
   categories: string[];
   origin: "monitoring" | "complaint" | null;
   complaints: number | null;
+  has_photo: boolean;
+  media_safe: boolean; // AI-юрист видел медиа и не пометил чувствительным — миниатюра без размытия
   copies: number; // сколько ещё раз эта реклама собрана (копии текста)
   copy_channels: number;
   dup_case: CaseRef | null; // разобранный кейс среди копий этой рекламы

@@ -9,7 +9,10 @@
 
   --color-ink: #191919;
   --color-ink-2: #5c5c5c;
-  --color-page: #f5f6f8;
+  --color-page: #f3f5fa;
+  --color-nav: #0f1e43;
+  --color-nav-2: #1b2f5e;
+  --color-nav-text: #c9d3ea;
   --color-line: #e5e7eb;
   --color-axis: #c2c2c2;
 
@@ -28,6 +31,8 @@
   --color-good: #0aac23;
   --color-good-text: #006c10;
   --color-good-bg: #e8f7ea;
+  --color-violet: #6d4ee6;
+  --color-violet-bg: #efebff;
 }
 
 body {

@@ -617,6 +617,7 @@ class Store(AccountsMixin):
         order = ("COALESCE(pa.risk_score,0) DESC, p.ad_score DESC, p.collected_at DESC" if tab == "found"
                  else "c.priority DESC, c.id DESC")
         base = ("FROM posts p LEFT JOIN cases c ON c.post_id=p.id LEFT JOIN sources s ON s.id=p.source_id"
+                " LEFT JOIN analyses ca ON ca.id=c.analysis_id"
                 " LEFT JOIN analyses pa ON pa.id=(SELECT id FROM analyses WHERE post_id=p.id AND stage IN ('prelim','triage')"
                 " ORDER BY id DESC LIMIT 1)")
         with self._conn() as c:
@@ -626,7 +627,8 @@ class Store(AccountsMixin):
                 f"SELECT p.id AS post_id, p.source, p.channel, p.url, p.date, p.views, p.ad_score, p.photo_path,"
                 f" p.media_url, p.collected_at, substr(p.text,1,280) AS snippet, s.kind AS source_kind, s.title AS source_title,"
                 f" pa.status AS prelim_status, pa.risk_score AS prelim_risk, pa.result_json AS prelim_json,"
-                f" c.id AS case_id, c.state, c.ai_status, c.risk_score, c.categories, c.origin, c.complaints"
+                f" c.id AS case_id, c.state, c.ai_status, c.risk_score, c.categories, c.origin, c.complaints,"
+                f" ca.llm_model AS ai_model, json_extract(ca.result_json, '$.sensitive_content') AS sensitive"
                 f" {base} {w} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit, offset]).fetchall()
         items = []
         for r in rows:
@@ -635,7 +637,11 @@ class Store(AccountsMixin):
             d["prelim_categories"] = [v["category"] for v in pj.get("violations", [])
                                       if v["status"] != "clean" and v["category"] not in WEAK_CATEGORIES]
             d["categories"] = json.loads(d["categories"]) if d.get("categories") else []
+            d["has_photo"] = media_kind(d.get("photo_path")) == "image"
             d["media_kind"] = media_kind(d.pop("photo_path")) or ("video" if d.get("media_url") else None)
+            # миниатюру показываем без размытия, только если AI-юрист видел медиа и не пометил его чувствительным
+            d["media_safe"] = bool(d.pop("ai_model", None)) and not d.pop("sensitive", None)
+            d.pop("sensitive", None)
             items.append(d)
         cp = self.copies([d["post_id"] for d in items])
         for d in items:

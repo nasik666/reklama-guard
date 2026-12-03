@@ -14,7 +14,7 @@ export function StatusBadge({ status, size = "sm" }: { status: Status; size?: "s
   const st = STATUS_STYLE[status];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium ring-1 ${st.cls} ${
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium ring-1 ${st.cls} ${
         size === "lg" ? "text-base" : "text-xs"
       }`}
     >
@@ -57,7 +57,7 @@ export function CategoryChips({ ids }: { ids: string[] }) {
 
 export function Card({ title, children, right }: { title?: ReactNode; children: ReactNode; right?: ReactNode }) {
   return (
-    <section className="rounded-xl border border-line bg-white p-5">
+    <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
       {(title || right) && (
         <div className="mb-3 flex items-center justify-between gap-3">
           {title && <h2 className="text-base font-semibold">{title}</h2>}
@@ -199,6 +199,109 @@ export function MediaView({ src, kind, hidden, hiddenText, lazy }: {
           {s.card.show}
         </button>
       </div>
+    </div>
+  );
+}
+
+/** Заголовок страницы: название, подзаголовок, справа — действия. */
+export function PageHeader({ title, subtitle, right }: { title: ReactNode; subtitle?: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+        {subtitle && <p className="mt-0.5 text-sm text-ink-2">{subtitle}</p>}
+      </div>
+      {right}
+    </div>
+  );
+}
+
+export type Tone = "blue" | "crit" | "warn" | "good" | "violet" | "slate";
+const TONE: Record<Tone, { tile: string; icon: string; value: string }> = {
+  blue: { tile: "bg-brand-50/70", icon: "bg-brand-100 text-brand-700", value: "text-ink" },
+  crit: { tile: "bg-crit-bg/70", icon: "bg-[#fbd0d0] text-crit", value: "text-[#b42324]" },
+  warn: { tile: "bg-warn-bg/80", icon: "bg-[#ffe7a3] text-[#9a6a00]", value: "text-[#8a5d00]" },
+  good: { tile: "bg-good-bg/80", icon: "bg-[#c9efcf] text-good-text", value: "text-good-text" },
+  violet: { tile: "bg-violet-bg/70", icon: "bg-[#ddd5ff] text-violet", value: "text-ink" },
+  slate: { tile: "bg-white", icon: "bg-slate-100 text-ink-2", value: "text-ink" },
+};
+
+/** Плитка показателя: иконка, крупное число, подпись. С onClick — кнопка-фильтр (active — выбрана). */
+export function KpiTile({ icon: Icon, tone = "blue", value, label, hint, active, onClick }: {
+  icon: React.ComponentType<{ className?: string }>; tone?: Tone; value: ReactNode; label: ReactNode; hint?: ReactNode;
+  active?: boolean; onClick?: () => void;
+}) {
+  const t = TONE[tone];
+  const body = (
+    <>
+      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${t.icon}`}><Icon className="h-5 w-5" /></span>
+      <span className="min-w-0 text-left">
+        <span className={`tabular block text-2xl font-bold leading-tight ${t.value}`}>{value}</span>
+        <span className="block text-sm text-ink-2">{label}</span>
+        {hint && <span className="mt-0.5 block text-xs text-ink-2">{hint}</span>}
+      </span>
+    </>
+  );
+  const cls = `flex items-center gap-3 rounded-2xl border px-4 py-3.5 ${t.tile} ${
+    active ? "border-brand-500 ring-2 ring-brand-500/30" : "border-line"}`;
+  return onClick ? (
+    <button type="button" onClick={onClick} aria-pressed={active} className={`${cls} transition hover:border-brand-500`}>{body}</button>
+  ) : (
+    <div className={cls}>{body}</div>
+  );
+}
+
+/** Риск в процентах: плашка цвета по уровню (значение всегда подписано числом). */
+export function RiskPill({ risk }: { risk: number | null }) {
+  if (risk === null || risk === undefined) return <span className="text-ink-2">—</span>;
+  const pct = Math.round(risk * 100);
+  const cls = pct >= 70 ? "bg-crit-bg text-[#b42324]" : pct >= 40 ? "bg-warn-bg text-[#8a5d00]" : "bg-slate-100 text-ink-2";
+  return <span className={`tabular inline-flex rounded-full px-2.5 py-0.5 text-sm font-semibold ${cls}`}>{pct}%</span>;
+}
+
+/** Номера страниц: 1 … 4 5 [6] 7 8 … 22 */
+function pageList(cur: number, last: number): (number | "…")[] {
+  const out: (number | "…")[] = [];
+  for (let p = 1; p <= last; p++) {
+    if (p === 1 || p === last || Math.abs(p - cur) <= 1) out.push(p);
+    else if (out[out.length - 1] !== "…") out.push("…");
+  }
+  return out;
+}
+
+/** Низ таблицы: «Показано 1–25 из N» · страницы · «На странице: 25». */
+export function TableFooter({ page, per, total, onPage, onPer, perOptions = [20, 25, 50] }: {
+  page: number; per: number; total: number; onPage: (p: number) => void; onPer?: (n: number) => void; perOptions?: number[];
+}) {
+  const s = useStrings();
+  const pages = Math.max(1, Math.ceil(total / per));
+  const btn = "tabular grid h-8 min-w-8 place-items-center rounded-lg px-2 text-sm disabled:opacity-40";
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm text-ink-2">
+      <span className="tabular">{total > 0 ? s.feed.shown((page - 1) * per + 1, Math.min(page * per, total), total) : s.feed.found(0)}</span>
+      {pages > 1 && (
+        <nav aria-label={s.feed.pages} className="flex items-center gap-1">
+          <button type="button" className={`${btn} border border-line bg-white hover:bg-slate-50`} disabled={page <= 1}
+            onClick={() => onPage(page - 1)} aria-label={s.feed.prev}>‹</button>
+          {pageList(page, pages).map((p, i) =>
+            p === "…" ? <span key={`g${i}`} className="px-1">…</span> : (
+              <button key={p} type="button" onClick={() => onPage(p)} aria-current={p === page ? "page" : undefined}
+                className={`${btn} ${p === page ? "bg-brand-500 font-semibold text-white" : "text-ink hover:bg-slate-100"}`}>{p}</button>
+            ),
+          )}
+          <button type="button" className={`${btn} border border-line bg-white hover:bg-slate-50`} disabled={page >= pages}
+            onClick={() => onPage(page + 1)} aria-label={s.feed.next}>›</button>
+        </nav>
+      )}
+      {onPer ? (
+        <label className="flex items-center gap-2">
+          {s.feed.perPage}:
+          <select value={per} onChange={(e) => onPer(Number(e.target.value))}
+            className="rounded-lg border border-line bg-white px-2 py-1 text-ink">
+            {perOptions.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      ) : <span />}
     </div>
   );
 }
