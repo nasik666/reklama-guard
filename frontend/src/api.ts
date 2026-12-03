@@ -162,6 +162,7 @@ export interface Stats {
   channels: number;
   cases: number;
   funnel: Funnel;
+  status_breakdown: Record<"violation" | "review" | "clean" | "not_ad", number>;
   ai_cost: { measured: number; avg_usd: number | null; total_usd: number };
   by_state: Partial<Record<CaseState, number>>;
   by_ai_status: Partial<Record<"violation" | "review", number>>;

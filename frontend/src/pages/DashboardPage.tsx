@@ -1,233 +1,105 @@
 import { useQuery } from "@tanstack/react-query";
+import { Bot, ChevronRight, FileSearch, Layers, Send, UserCheck } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router";
-import { api, type ChannelStat, type Funnel, type Stats } from "../api";
-import { Card, ErrorBox, Loading } from "../components/ui";
+import { Link, useNavigate } from "react-router";
+import { api, type ChannelStat, type Stats } from "../api";
+import { Card, ErrorBox, KpiTile, Loading, PageHeader } from "../components/ui";
 import { fmtDate, useCategoryName, useStrings } from "../session";
 
-// dataviz: одна серия -> один цвет (#257de0, прошёл валидатор), без легенды; текст — нейтральными чернилами;
-// столбцы <= 24px, скругление 4px только у конца данных; подсказка при наведении и фокусе; рядом — таблица.
+// dataviz: одна серия -> один цвет (#257de0, прошёл валидатор); текст — нейтральными чернилами; столбцы <= 24px,
+// скругление только у конца данных; подсказка при наведении и фокусе; у каждого графика — таблица.
 const SERIES = "#257de0";
-// этапы работы (порядковая шкала, один оттенок от светлого к тёмному; validate_palette.js --ordinal: PASS)
+// этапы работы (порядковая шкала одного оттенка; validate_palette.js --ordinal: PASS)
 const STAGE = { untouched: "#84b9f3", waiting: "#2370cd", decided: "#0e3d7e" } as const;
+// статусы — зарезервированные цвета статусов, всегда с подписью; «не реклама» — нейтральный серый
+const STATUS_COLOR = { violation: "#dc3c3d", review: "#fbb315", clean: "#0aac23", not_ad: "#cbd5e1" } as const;
 const num = (n: number) => n.toLocaleString("ru-RU");
+const pct = (v: number, total: number) => (total ? Math.round((v / total) * 100) : 0);
 
 function TableToggle({ children }: { children: ReactNode }) {
   const s = useStrings();
   return (
     <details className="mt-3 text-sm">
-      <summary className="cursor-pointer text-brand-800">{s.common.showTable}</summary>
+      <summary className="cursor-pointer text-brand-700">{s.common.showTable}</summary>
       <div className="mt-2">{children}</div>
     </details>
   );
 }
 
-/** Шаг воронки: крупное число + пояснение, весь блок — ссылка в нужную вкладку ленты. */
-function Step({ to, label, value, hint, extra, last }: {
-  to: string; label: string; value: number; hint: string; extra?: string; last?: boolean;
-}) {
-  return (
-    <li className="relative flex">
-      <Link
-        to={to}
-        className="flex w-full flex-col rounded-xl border border-line bg-white px-4 py-3 outline-none hover:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-500"
-      >
-        <span className="text-sm text-ink-2">{label}</span>
-        <span className="tabular mt-1 text-3xl font-semibold">{num(value)}</span>
-        <span className="mt-1 text-xs text-ink-2">{hint}</span>
-        {extra && <span className="mt-0.5 text-xs text-ink-2">{extra}</span>}
-      </Link>
-      {!last && (
-        <span aria-hidden className="absolute -right-3 top-1/2 z-10 hidden -translate-y-1/2 text-lg text-ink-2 lg:block">
-          →
-        </span>
-      )}
-    </li>
-  );
-}
-
-function FunnelRow({ st }: { st: Stats }) {
+function KpiRow({ st }: { st: Stats }) {
   const s = useStrings();
+  const navigate = useNavigate();
   const f = st.funnel;
-  const cost = st.ai_cost.avg_usd !== null ? s.dash.costHint(st.ai_cost.avg_usd.toFixed(2), st.ai_cost.measured) : undefined;
-  const precision = st.inspector_precision !== null ? s.dash.precisionHint(Math.round(st.inspector_precision * 100)) : undefined;
+  const cost = st.ai_cost.avg_usd !== null ? s.dash.costHint(st.ai_cost.avg_usd.toFixed(2), st.ai_cost.measured) : s.dash.reviewedHint;
+  const precision = st.inspector_precision !== null ? ` · ${s.dash.precisionHint(Math.round(st.inspector_precision * 100))}` : "";
   return (
-    <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <Step to="/?tab=all&all=1" label={s.dash.collected} value={f.collected} hint={s.dash.collectedHint(st.sources)} />
-      <Step to="/?tab=all" label={s.dash.adLike} value={f.ad_like} hint={s.dash.adLikeHint} />
-      <Step to="/?tab=checked" label={s.dash.reviewed} value={f.reviewed} hint={s.dash.reviewedHint} extra={cost} />
-      <Step to="/?tab=confirmed" label={s.dash.decided} value={f.decided} hint={s.dash.decidedHint(f.confirmed, f.rejected, f.expert)}
-        extra={precision} last />
-    </ol>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <KpiTile icon={Layers} tone="blue" value={num(f.collected)} label={s.dash.collected} hint={s.dash.collectedHint(st.sources)}
+        onClick={() => navigate("/?tab=all&all=1")} />
+      <KpiTile icon={FileSearch} tone="violet" value={num(f.ad_like)} label={s.dash.adLike}
+        hint={s.dash.adShare(pct(f.ad_like, f.collected))} onClick={() => navigate("/?tab=all")} />
+      <KpiTile icon={Bot} tone="warn" value={num(f.reviewed)} label={s.dash.reviewed} hint={cost}
+        onClick={() => navigate("/?tab=checked")} />
+      <KpiTile icon={UserCheck} tone="crit" value={num(f.decided)} label={s.dash.decided}
+        hint={s.dash.decidedHint(f.confirmed, f.rejected, f.expert) + precision} onClick={() => navigate("/?tab=confirmed")} />
+    </div>
   );
 }
 
-/** Полоса «где что сейчас»: все похожие на рекламу посты по этапам работы. */
-function StatusStrip({ f }: { f: Funnel }) {
-  const s = useStrings();
-  const [tip, setTip] = useState<string | null>(null);
-  const parts = [
-    { key: "untouched", label: s.dash.untouched, hint: s.dash.untouchedHint, value: f.untouched, color: STAGE.untouched, to: "/" },
-    { key: "waiting", label: s.dash.waiting, hint: s.dash.waitingHint, value: f.waiting, color: STAGE.waiting, to: "/?tab=checked" },
-    { key: "decided", label: s.dash.decidedState, hint: s.dash.decidedStateHint, value: f.decided, color: STAGE.decided, to: "/?tab=confirmed" },
-  ];
-  const total = Math.max(1, f.ad_like);
-  const pct = (v: number) => Math.round((v / total) * 100);
-  return (
-    <Card title={s.dash.statusTitle} right={<span className="text-sm text-ink-2">{s.dash.statusSubtitle(f.ad_like)}</span>}>
-      <div className="relative flex h-6 w-full gap-[2px] overflow-visible">
-        {parts.filter((p) => p.value > 0).map((p, i, arr) => (
-          <div
-            key={p.key}
-            tabIndex={0}
-            role="img"
-            aria-label={`${p.label}: ${p.value} (${pct(p.value)}%)`}
-            onPointerEnter={() => setTip(p.key)}
-            onPointerLeave={() => setTip(null)}
-            onFocus={() => setTip(p.key)}
-            onBlur={() => setTip(null)}
-            className={`relative h-full outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${i === 0 ? "rounded-l" : ""} ${
-              i === arr.length - 1 ? "rounded-r" : ""} ${tip === p.key ? "brightness-110" : ""}`}
-            style={{ flexGrow: p.value, flexBasis: 0, minWidth: 6, background: p.color }}
-          >
-            {tip === p.key && (
-              <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-white px-2 py-1 text-xs shadow-sm">
-                <div className="tabular font-semibold">
-                  {num(p.value)} <span className="font-normal text-ink-2">· {pct(p.value)}%</span>
-                </div>
-                <div className="text-ink-2">{p.label}</div>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      <ul className="mt-4 grid gap-3 sm:grid-cols-3">
-        {parts.map((p) => (
-          <li key={p.key}>
-            <Link to={p.to} className="group flex items-start gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-              <span aria-hidden className="mt-1.5 h-3 w-3 shrink-0 rounded-sm" style={{ background: p.color }} />
-              <span>
-                <span className="block text-sm font-medium group-hover:underline">
-                  {p.label} — <span className="tabular">{num(p.value)}</span>
-                  <span className="tabular font-normal text-ink-2"> ({pct(p.value)}%)</span>
-                </span>
-                <span className="block text-xs text-ink-2">{p.hint}</span>
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
-
-function CategoryBars({ data }: { data: [string, number][] }) {
-  const name = useCategoryName();
-  const s = useStrings();
-  const max = Math.max(1, ...data.map(([, v]) => v));
-  return (
-    <>
-      <ul className="space-y-2">
-        {data.map(([id, v]) => (
-          <li
-            key={id}
-            tabIndex={0}
-            aria-label={`${name(id)}: ${v}`}
-            title={`${name(id)}: ${v}`}
-            className="group grid grid-cols-[minmax(0,14rem)_1fr] items-center gap-3 rounded outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-          >
-            <span className="truncate text-sm">{name(id)}</span>
-            <div className="flex items-center gap-2">
-              <div
-                className="h-4 rounded-r group-hover:brightness-110"
-                style={{ width: `${(v / max) * 100}%`, minWidth: 2, background: SERIES }}
-              />
-              <span className="tabular text-sm">{v}</span>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <TableToggle>
-        <table className="w-full text-left">
-          <thead className="text-ink-2">
-            <tr>
-              <th className="py-1 font-normal">{s.dash.categoryCol}</th>
-              <th className="py-1 text-right font-normal">{s.dash.casesCol}</th>
-            </tr>
-          </thead>
-          <tbody className="tabular">
-            {data.map(([id, v]) => (
-              <tr key={id} className="border-t border-line">
-                <td className="py-1">{name(id)}</td>
-                <td className="py-1 text-right">{v}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableToggle>
-    </>
-  );
-}
-
+/** Столбцы по дням с осью, сеткой и подсказкой. */
 function DayColumns({ data }: { data: { day: string; posts: number; ads: number; cases: number }[] }) {
   const s = useStrings();
   const [tip, setTip] = useState<number | null>(null);
-  const max = Math.max(1, ...data.map((d) => d.ads));
-  const maxIdx = data.findIndex((d) => d.ads === max);
-  const H = 140;
+  const raw = Math.max(1, ...data.map((d) => d.ads));
+  const step = raw <= 10 ? 2 : raw <= 50 ? 10 : raw <= 100 ? 25 : raw <= 200 ? 50 : 100;
+  const max = Math.ceil(raw / step) * step;
+  const ticks = Array.from({ length: max / step + 1 }, (_, i) => i * step).reverse();
+  const H = 190;
+  const every = Math.max(1, Math.ceil(data.length / 9)); // подписи дат — не чаще ~9 на ось
   return (
     <>
-      <div className="relative">
-        <div className="flex items-end gap-[2px] border-b border-axis" style={{ height: H + 22 }}>
-          {data.map((d, i) => {
-            const h = (d.ads / max) * H;
-            return (
-              <div
-                key={d.day}
-                tabIndex={0}
+      <div className="flex gap-2">
+        <div className="tabular flex flex-col justify-between pb-5 text-right text-xs text-ink-2" style={{ height: H + 20 }}>
+          {ticks.map((t) => <span key={t} className="leading-none">{t}</span>)}
+        </div>
+        <div className="relative flex-1">
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-col justify-between" style={{ height: H }}>
+            {ticks.map((t) => <div key={t} className="border-t border-dashed border-line" />)}
+          </div>
+          <div className="relative flex items-end gap-[3px] border-b border-axis" style={{ height: H }}>
+            {data.map((d, i) => (
+              <div key={d.day} tabIndex={0}
                 aria-label={`${fmtDate(d.day)}: ${s.dash.adsCol} ${d.ads}, ${s.dash.postsCol} ${d.posts}`}
-                onPointerEnter={() => setTip(i)}
-                onPointerLeave={() => setTip(null)}
-                onFocus={() => setTip(i)}
-                onBlur={() => setTip(null)}
-                className="relative flex h-full min-w-[10px] max-w-[24px] flex-1 flex-col items-center justify-end outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-              >
-                {i === maxIdx && d.ads > 0 && <span className="tabular mb-1 text-xs">{d.ads}</span>}
-                <div
-                  className={`w-full rounded-t ${tip === i ? "brightness-110" : ""}`}
-                  style={{ height: Math.max(d.ads ? 2 : 0, h), background: SERIES }}
-                />
+                onPointerEnter={() => setTip(i)} onPointerLeave={() => setTip(null)} onFocus={() => setTip(i)} onBlur={() => setTip(null)}
+                className="relative flex h-full min-w-[6px] max-w-[22px] flex-1 flex-col justify-end outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                <div className={`w-full rounded-t ${tip === i ? "brightness-110" : ""}`}
+                  style={{ height: Math.max(d.ads ? 2 : 0, (d.ads / max) * H), background: SERIES }} />
                 {tip === i && (
-                  <div className="pointer-events-none absolute bottom-full z-10 mb-1 whitespace-nowrap rounded-md border border-line bg-white px-2 py-1 text-xs shadow-sm">
-                    <div className="tabular font-semibold">
-                      {d.ads} <span className="font-normal text-ink-2">{s.dash.adsCol.toLowerCase()}</span>
-                    </div>
-                    <div className="text-ink-2">
-                      {fmtDate(d.day)} · {s.dash.postsCol.toLowerCase()} {d.posts} · {s.dash.casesCol.toLowerCase()} {d.cases}
-                    </div>
+                  <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-white px-2 py-1 text-xs shadow-sm">
+                    <div className="tabular font-semibold">{d.ads} <span className="font-normal text-ink-2">{s.dash.adsCol.toLowerCase()}</span></div>
+                    <div className="text-ink-2">{fmtDate(d.day)} · {s.dash.postsCol.toLowerCase()} {d.posts} · {s.dash.casesCol.toLowerCase()} {d.cases}</div>
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-        {data.length > 0 && (
-          <div className="tabular mt-1 flex justify-between text-xs text-ink-2">
-            <span>{fmtDate(data[0].day)}</span>
-            <span>{fmtDate(data[data.length - 1].day)}</span>
+            ))}
           </div>
-        )}
+          <div className="tabular mt-1 flex gap-[3px] text-[11px] text-ink-2">
+            {data.map((d, i) => (
+              <span key={d.day} className="min-w-[6px] max-w-[22px] flex-1 overflow-visible whitespace-nowrap">
+                {i % every === 0 ? fmtDate(d.day).slice(0, 5) : ""}
+              </span>
+            ))}
+          </div>
+        </div>
       </div>
       <TableToggle>
         <table className="w-full text-left">
-          <thead className="text-ink-2">
-            <tr>
-              <th className="py-1 font-normal">{s.dash.dayCol}</th>
-              <th className="py-1 text-right font-normal">{s.dash.postsCol}</th>
-              <th className="py-1 text-right font-normal">{s.dash.adsCol}</th>
-              <th className="py-1 text-right font-normal">{s.dash.casesCol}</th>
-            </tr>
-          </thead>
+          <thead className="text-ink-2"><tr>
+            <th className="py-1 font-normal">{s.dash.dayCol}</th>
+            <th className="py-1 text-right font-normal">{s.dash.postsCol}</th>
+            <th className="py-1 text-right font-normal">{s.dash.adsCol}</th>
+            <th className="py-1 text-right font-normal">{s.dash.casesCol}</th>
+          </tr></thead>
           <tbody className="tabular">
             {data.map((d) => (
               <tr key={d.day} className="border-t border-line">
@@ -244,43 +116,164 @@ function DayColumns({ data }: { data: { day: string; posts: number; ads: number;
   );
 }
 
-function ChannelTable({ rows }: { rows: ChannelStat[] }) {
+function CategoryBars({ data }: { data: [string, number][] }) {
+  const name = useCategoryName();
   const s = useStrings();
-  const cols: [keyof ChannelStat, string][] = [
-    ["posts", s.dash.postsCol], ["ad_like", s.dash.adsCol], ["reviewed", s.dash.reviewedCol],
-    ["waiting", s.dash.waitingCol], ["decided", s.dash.decidedCol],
+  const [all, setAll] = useState(false);
+  const max = Math.max(1, ...data.map(([, v]) => v));
+  const shown = all ? data : data.slice(0, 7);
+  return (
+    <>
+      <ul className="space-y-2.5">
+        {shown.map(([id, v]) => (
+          <li key={id} tabIndex={0} aria-label={`${name(id)}: ${v}`} title={`${name(id)}: ${v}`}
+            className="group grid grid-cols-[minmax(0,15rem)_1fr] items-center gap-3 rounded outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+            <span className="truncate text-sm">{name(id)}</span>
+            <div className="flex items-center gap-2">
+              <div className="h-3 rounded-r group-hover:brightness-110" style={{ width: `${(v / max) * 100}%`, minWidth: 3, background: SERIES }} />
+              <span className="tabular text-sm font-semibold">{v}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {data.length > 7 && (
+        <button type="button" onClick={() => setAll(!all)} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">
+          <ChevronRight className={`h-4 w-4 transition-transform ${all ? "rotate-90" : ""}`} aria-hidden />
+          {all ? s.dash.showLess : s.dash.showAllCats}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** Кольцо «Текущее состояние проверок» + этапы работы инспекторов. */
+function ChecksDonut({ st }: { st: Stats }) {
+  const s = useStrings();
+  const b = st.status_breakdown;
+  const parts = [
+    { key: "violation", label: s.status.violation, v: b.violation, to: "/?tab=all&status=violation" },
+    { key: "review", label: s.status.review, v: b.review, to: "/?tab=all&status=review" },
+    { key: "clean", label: s.status.clean, v: b.clean, to: "/?tab=all&status=clean" },
+    { key: "not_ad", label: s.dash.notAd, v: b.not_ad, to: "/?tab=all&all=1" },
+  ] as const;
+  const total = parts.reduce((n, p) => n + p.v, 0);
+  const R = 52, C = 2 * Math.PI * R, GAP = total ? 3 : 0;
+  let acc = 0;
+  const f = st.funnel;
+  const stages = [
+    { label: s.dash.untouched, v: f.untouched, color: STAGE.untouched, to: "/" },
+    { label: s.dash.waiting, v: f.waiting, color: STAGE.waiting, to: "/?tab=checked" },
+    { label: s.dash.decidedState, v: f.decided, color: STAGE.decided, to: "/?tab=confirmed" },
   ];
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead className="text-ink-2">
-          <tr>
-            <th className="py-1.5 font-normal">{s.common.channel}</th>
-            {cols.map(([k, label]) => (
-              <th key={k} className="py-1.5 pl-3 text-right font-normal">{label}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="tabular">
-          {rows.map((c) => (
-            <tr key={c.channel ?? "—"} className="border-t border-line">
-              <td className="py-1.5">
-                {c.channel === null ? (
-                  <Link to="/?tab=complaints" className="hover:underline">{s.dash.complaintsRow}</Link>
-                ) : c.source_id !== null ? (
-                  <Link to={`/?tab=all&source=${c.source_id}`} className="hover:underline">@{c.channel}</Link>
-                ) : (
-                  `@${c.channel}`
-                )}
-              </td>
-              {cols.map(([k]) => (
-                <td key={k} className={`py-1.5 pl-3 text-right ${c[k] ? "" : "text-ink-2"}`}>{c[k] ?? 0}</td>
-              ))}
-            </tr>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-6">
+        <svg viewBox="0 0 140 140" className="h-40 w-40 shrink-0 -rotate-90" role="img" aria-label={s.dash.checksTitle}>
+          <circle cx="70" cy="70" r={R} fill="none" stroke="#eef2f7" strokeWidth="18" />
+          {parts.map((p) => {
+            const len = total ? (p.v / total) * C : 0;
+            const seg = (
+              <circle key={p.key} cx="70" cy="70" r={R} fill="none" stroke={STATUS_COLOR[p.key]} strokeWidth="18"
+                strokeDasharray={`${Math.max(0, len - GAP)} ${C}`} strokeDashoffset={-acc}>
+                <title>{`${p.label}: ${p.v} (${pct(p.v, total)}%)`}</title>
+              </circle>
+            );
+            acc += len;
+            return seg;
+          })}
+          <text x="70" y="66" textAnchor="middle" className="fill-ink text-[22px] font-bold" transform="rotate(90 70 70)">{num(total)}</text>
+          <text x="70" y="84" textAnchor="middle" className="fill-ink-2 text-[11px]" transform="rotate(90 70 70)">{s.dash.postsUnit}</text>
+        </svg>
+        <ul className="min-w-48 flex-1 space-y-2 text-sm">
+          {parts.map((p) => (
+            <li key={p.key}>
+              <Link to={p.to} className="flex items-center gap-2 hover:underline">
+                <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: STATUS_COLOR[p.key] }} />
+                <span className="flex-1">{p.label}</span>
+                <span className="tabular font-semibold">{num(p.v)}</span>
+                <span className="tabular w-11 text-right text-ink-2">{pct(p.v, total)}%</span>
+              </Link>
+            </li>
           ))}
-        </tbody>
-      </table>
+        </ul>
+      </div>
+      <div>
+        <div className="mb-2 flex items-baseline justify-between text-sm">
+          <span className="font-semibold">{s.dash.workTitle}</span>
+          <span className="text-ink-2">{s.dash.statusSubtitle(f.ad_like)}</span>
+        </div>
+        <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded-full">
+          {stages.filter((x) => x.v > 0).map((x) => (
+            <div key={x.label} title={`${x.label}: ${x.v}`} style={{ flexGrow: x.v, flexBasis: 0, minWidth: 6, background: x.color }} />
+          ))}
+        </div>
+        <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          {stages.map((x) => (
+            <li key={x.label} className="whitespace-nowrap">
+              <Link to={x.to} className="flex items-center gap-1.5 hover:underline">
+                <span aria-hidden className="h-2.5 w-2.5 rounded-sm" style={{ background: x.color }} />
+                {x.label} — <span className="tabular font-semibold">{num(x.v)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
+  );
+}
+
+function SourcesTable({ rows }: { rows: ChannelStat[] }) {
+  const s = useStrings();
+  const [all, setAll] = useState(false);
+  const totalAds = rows.reduce((n, r) => n + (r.ad_like ?? 0), 0);
+  const shown = all ? rows : rows.slice(0, 5);
+  const name = (c: ChannelStat) =>
+    c.channel === null ? <Link to="/?tab=complaints" className="hover:underline">{s.dash.complaintsRow}</Link>
+      : c.source_id !== null ? <Link to={`/?tab=all&source=${c.source_id}`} className="hover:underline">@{c.channel}</Link> : `@${c.channel}`;
+  return (
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="text-xs uppercase tracking-wide text-ink-2"><tr>
+            <th className="py-2 font-medium">{s.common.channel}</th>
+            <th className="py-2 pl-3 text-right font-medium">{s.dash.postsCol}</th>
+            <th className="py-2 pl-3 text-right font-medium">{s.dash.adsCol}</th>
+            {all && <>
+              <th className="py-2 pl-3 text-right font-medium">{s.dash.reviewedCol}</th>
+              <th className="py-2 pl-3 text-right font-medium">{s.dash.waitingCol}</th>
+              <th className="py-2 pl-3 text-right font-medium">{s.dash.decidedCol}</th>
+            </>}
+            <th className="py-2 pl-3 text-right font-medium">{s.dash.share}</th>
+          </tr></thead>
+          <tbody className="tabular">
+            {shown.map((c) => (
+              <tr key={c.channel ?? "—"} className="border-t border-line">
+                <td className="py-2">
+                  <span className="flex items-center gap-2">
+                    <span className="grid h-5 w-5 place-items-center rounded-full bg-[#2aabee] text-white"><Send className="h-3 w-3" aria-hidden /></span>
+                    {name(c)}
+                  </span>
+                </td>
+                <td className="py-2 pl-3 text-right">{c.posts}</td>
+                <td className="py-2 pl-3 text-right font-semibold">{c.ad_like}</td>
+                {all && <>
+                  <td className="py-2 pl-3 text-right">{c.reviewed}</td>
+                  <td className="py-2 pl-3 text-right">{c.waiting}</td>
+                  <td className="py-2 pl-3 text-right">{c.decided}</td>
+                </>}
+                <td className="py-2 pl-3 text-right text-ink-2">{pct(c.ad_like ?? 0, totalAds)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > 5 && (
+        <button type="button" onClick={() => setAll(!all)} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">
+          <ChevronRight className={`h-4 w-4 transition-transform ${all ? "rotate-90" : ""}`} aria-hidden />
+          {all ? s.dash.showLess : s.dash.showAll}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -294,19 +287,16 @@ export function DashboardPage() {
   const cats = Object.entries(st.by_category).filter(([id]) => id !== "language_requirement");
   return (
     <div className="space-y-4">
-      <FunnelRow st={st} />
-      <StatusStrip f={st.funnel} />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title={s.dash.byDay}>
-          <DayColumns data={st.by_day.slice(-30)} />
-        </Card>
-        <Card title={s.dash.byCategory}>
-          <CategoryBars data={cats} />
-        </Card>
+      <PageHeader title={s.dash.title} subtitle={s.dash.subtitle} />
+      <KpiRow st={st} />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+        <Card title={s.dash.byDay}><DayColumns data={st.by_day.slice(-30)} /></Card>
+        <Card title={s.dash.byCategory}><CategoryBars data={cats} /></Card>
       </div>
-      <Card title={s.dash.byChannel}>
-        <ChannelTable rows={st.by_channel} />
-      </Card>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <Card title={s.dash.checksTitle}><ChecksDonut st={st} /></Card>
+        <Card title={s.dash.topSources}><SourcesTable rows={st.by_channel} /></Card>
+      </div>
     </div>
   );
 }

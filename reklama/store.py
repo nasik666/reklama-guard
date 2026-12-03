@@ -846,6 +846,13 @@ class Store(AccountsMixin):
                 "SELECT llm_model, json_extract(result_json, '$.llm_usage') FROM analyses"
                 " WHERE stage='full' AND json_extract(result_json, '$.llm_usage') IS NOT NULL")]
             posts = one("SELECT COUNT(*) FROM posts")
+            # состояние проверок по всем постам: статус кейса или предварительной оценки; «не реклама» — без признаков
+            breakdown = {r[0]: r[1] for r in c.execute(
+                f"SELECT CASE WHEN c.id IS NULL AND NOT ({AD_LIKE}) THEN 'not_ad'"
+                " ELSE COALESCE(c.ai_status, pa.status, 'clean') END AS k, COUNT(*) FROM posts p"
+                " LEFT JOIN cases c ON c.post_id=p.id"
+                " LEFT JOIN analyses pa ON pa.id=(SELECT id FROM analyses WHERE post_id=p.id AND stage IN ('prelim','triage')"
+                " ORDER BY id DESC LIMIT 1) GROUP BY k")}
         costs = [x for x in costs if x]
         cases = sum(by_state.values())
         confirmed, rejected, expert = (by_state.get(k, 0) for k in ("confirmed", "rejected", "expert"))
@@ -860,6 +867,7 @@ class Store(AccountsMixin):
                        "confirmed": confirmed, "rejected": rejected, "expert": expert},
             "ai_cost": {"measured": len(costs), "avg_usd": round(sum(costs) / len(costs), 4) if costs else None,
                         "total_usd": round(sum(costs), 2)},
+            "status_breakdown": {k: breakdown.get(k, 0) for k in ("violation", "review", "clean", "not_ad")},
             "by_state": by_state, "by_ai_status": by_ai, "by_category": by_cat,
             "by_channel": by_channel, "by_day": by_day,
             # доля подтверждённых среди решённых — живая precision системы глазами инспектора
