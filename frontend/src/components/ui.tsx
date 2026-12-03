@@ -122,7 +122,8 @@ export function HighlightedText({ text, result }: { text: string; result: Analys
 
 const LAYERS: Layer[] = ["rules", "ml", "llm"];
 
-export function ViolationList({ violations }: { violations: Violation[] }) {
+/** explanations — пояснения по категориям на языке интерфейса (перевод), иначе оригинал AI-юриста. */
+export function ViolationList({ violations, explanations }: { violations: Violation[]; explanations?: Record<string, string> }) {
   const s = useStrings();
   const name = useCategoryName();
   const shown = violations.filter((v) => v.status !== "clean");
@@ -139,7 +140,7 @@ export function ViolationList({ violations }: { violations: Violation[] }) {
                 {s.common.articles(v.articles)} · {Math.round(v.confidence * 100)}%
               </span>
             </div>
-            {v.explanation && <p className="mt-1.5 text-sm">{v.explanation}</p>}
+            {v.explanation && <p className="mt-1.5 text-sm">{explanations?.[v.category] ?? v.explanation}</p>}
             {quotes.length > 0 && (
               <p className="mt-1.5 text-sm text-ink-2">
                 {s.card.evidence}: {quotes.map((q) => `«${q}»`).join(" · ")}

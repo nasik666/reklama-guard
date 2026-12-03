@@ -406,3 +406,48 @@ def test_feed_status_filter_counts_and_pages(app_env):
     p2 = worker.get("/feed?tab=all&only_ads=false&limit=2&offset=2").json()["items"]
     assert len(p1) == 2 and len(p2) == 1 and not {i["post_id"] for i in p1} & {i["post_id"] for i in p2}
     assert worker.get("/feed?status=bogus").status_code == 422
+
+
+def test_case_translation_cached_per_analysis(app_env):
+    import json as _json
+    from types import SimpleNamespace
+    boss, worker, _, state = app_env
+    boss.post("/posts", json=POSTS)
+    full = state["analyzer"]
+    full.llm = MagicMock(model="claude-opus-5-5")
+    full.llm.analyze.return_value = LLMResult(violations=[LLMViolation("gambling", "stavka", "Реклама ставок запрещена", [46], 0.9)],
+                                              summary="Реклама букмекера, ст. 46.", is_ad=True, model="claude-opus-5-5")
+    full.llm.client.beta.messages.create.return_value = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text=_json.dumps({"summary": "Bukmeker reklamasi, 46-modda.",
+                                                                 "items": [{"key": "gambling", "text": "Stavkalar reklamasi taqiqlangan"}]}))],
+        model="claude-haiku-5-5", usage=SimpleNamespace(input_tokens=100, output_tokens=40))
+    try:
+        cid = worker.post("/feed/p1/open").json()["case_id"]
+        t1 = worker.get(f"/cases/{cid}/translation?lang=uz").json()
+        t2 = worker.get(f"/cases/{cid}/translation?lang=uz").json()
+    finally:
+        full.llm = None
+    assert t1["summary"] == "Bukmeker reklamasi, 46-modda." and t1["explanations"]["gambling"].startswith("Stavkalar")
+    assert t1["cached"] is False and t2["cached"] is True
+    assert full.llm is None and worker.get(f"/cases/{cid}/translation?lang=ru").status_code == 503   # без LLM и без кэша
+
+
+def test_export_cases_and_blocking_csv(app_env):
+    boss, worker, anon, state = app_env
+    boss.post("/posts", json=POSTS)
+    full = state["analyzer"]
+    full.llm = MagicMock(model="claude-opus-5-5")
+    full.llm.analyze.return_value = LLMResult(violations=[LLMViolation("gambling", "stavka", "ставки", [46], 0.9)],
+                                              summary="Реклама букмекера", is_ad=True, model="claude-opus-5-5")
+    try:
+        cid = worker.post("/feed/p1/open").json()["case_id"]
+    finally:
+        full.llm = None
+    worker.post(f"/cases/{cid}/decision", json={"action": "confirm", "note": "ставки", "categories": ["gambling"]})
+    r = worker.get("/export/cases.csv?state=confirmed")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv") and "attachment" in r.headers["content-disposition"]
+    body = r.content.decode("utf-8")
+    assert body.startswith("﻿") and body.count("\n") == 2 and "подтверждён" in body and ";46;" in body and "100" in body
+    b = worker.get("/export/blocking.csv").content.decode("utf-8")
+    assert "ст. 46" in b and "bet_admin_uz" in b
+    assert anon.get("/export/cases.csv").status_code == 401

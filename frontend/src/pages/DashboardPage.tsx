@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bot, ChevronRight, FileSearch, Layers, Send, UserCheck } from "lucide-react";
+import { Ban, Bot, ChevronRight, Download, FileSearch, Layers, Send, UserCheck } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, type ChannelStat, type Stats } from "../api";
@@ -288,11 +288,23 @@ export function DashboardPage() {
   return (
     <div className="space-y-4">
       <PageHeader title={s.dash.title} subtitle={s.dash.subtitle}
-        right={st.demo && st.demo.posts > 0 ? (
-          <span title={s.sources.demoHint} className="rounded-full bg-violet-bg px-3 py-1 text-xs font-medium text-violet">
-            {s.dash.demoExcluded(st.demo.posts)}
-          </span>
-        ) : undefined} />
+        right={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {st.demo && st.demo.posts > 0 && (
+              <span title={s.sources.demoHint} className="rounded-full bg-violet-bg px-3 py-1 text-xs font-medium text-violet">
+                {s.dash.demoExcluded(st.demo.posts)}
+              </span>
+            )}
+            <a href="/api/export/cases.csv?state=confirmed" download title={s.dash.exportHint}
+              className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">
+              <Download className="h-4 w-4" aria-hidden />{s.dash.exportCases}
+            </a>
+            <a href="/api/export/blocking.csv" download title={s.dash.blockingHint}
+              className="inline-flex items-center gap-2 rounded-lg bg-crit px-3 py-2 text-sm font-semibold text-white hover:brightness-95">
+              <Ban className="h-4 w-4" aria-hidden />{s.dash.exportBlocking}
+            </a>
+          </div>
+        } />
       <KpiRow st={st} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <Card title={s.dash.byDay}><DayColumns data={st.by_day.slice(-30)} /></Card>

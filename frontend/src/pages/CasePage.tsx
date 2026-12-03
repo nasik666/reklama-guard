@@ -15,6 +15,7 @@ import {
   StatusBadge,
   ViolationList,
 } from "../components/ui";
+import { latToCyr } from "../i18n";
 import { fmtDate, fmtDateTime, useCategoryName, useIsChief, useSession, useStrings } from "../session";
 
 function DeleteCase({ id }: { id: number }) {
@@ -230,6 +231,18 @@ export function CasePage() {
   const caseId = Number(id);
   const s = useStrings();
   const q = useQuery({ queryKey: ["case", caseId], queryFn: () => api.case(caseId), enabled: Number.isFinite(caseId) });
+  // интерфейс на узбекском — вывод AI-юриста в переводе (Haiku, кэш на сервере); ЎЗ — транслитерация латиницы
+  const { lang } = useSession();
+  const translate = lang !== "ru" && !!q.data?.analysis?.summary;
+  const tr = useQuery({
+    queryKey: ["translation", caseId, q.data?.case.analysis_id, "uz"],
+    queryFn: () => api.translation(caseId, "uz"),
+    enabled: translate,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const [showOriginal, setShowOriginal] = useState(false);
+  const conv = (t: string) => (lang === "uzc" ? latToCyr(t) : t);
   if (q.isPending) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
   const card = q.data;
@@ -311,13 +324,26 @@ export function CasePage() {
               {analysis.own_seller_page && (
                 <p className="mb-2 rounded-lg bg-warn-bg px-3 py-2 text-sm">▲ {s.card.ownPage}</p>
               )}
-              <p className="text-[15px]">{analysis.summary}</p>
+              <p className="text-[15px]">{showOriginal || !tr.data ? analysis.summary : conv(tr.data.summary)}</p>
+              {translate && (
+                <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-2">
+                  {tr.isPending && <span>{s.card.translating}</span>}
+                  {tr.data && !showOriginal && <span>✦ {s.card.autoTranslated}</span>}
+                  {tr.data && (
+                    <button type="button" onClick={() => setShowOriginal(!showOriginal)} className="text-brand-700 hover:underline">
+                      {showOriginal ? s.card.showTranslation : s.card.showOriginal}
+                    </button>
+                  )}
+                </p>
+              )}
             </Card>
           )}
 
           {analysis && (
             <Card title={s.card.violations}>
-              <ViolationList violations={analysis.violations} />
+              <ViolationList violations={analysis.violations}
+                explanations={tr.data && !showOriginal
+                  ? Object.fromEntries(Object.entries(tr.data.explanations).map(([k, v]) => [k, conv(v)])) : undefined} />
               {Object.keys(analysis.errors).length > 0 && (
                 <p className="mt-3 text-sm text-[#9a6a00]">
                   ▲ {s.card.errors}: {Object.values(analysis.errors).join("; ")}

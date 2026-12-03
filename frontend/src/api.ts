@@ -43,6 +43,7 @@ export interface AnalysisResult {
 
 export interface CaseRow {
   id: number;
+  analysis_id: number | null;
   post_id: string;
   state: CaseState;
   ai_status: Status;
@@ -396,6 +397,9 @@ export const api = {
   importSource: (id: number, items: unknown[]) =>
     request<{ added: number }>(`/sources/${id}/import`, { method: "POST", body: JSON.stringify(items) }),
   tvReport: (sourceId: number, day?: string) => request<TvReport>(`/tv/report${qs({ source_id: sourceId, day })}`),
+  translation: (caseId: number, lang: "uz" | "ru") =>
+    request<{ summary: string; explanations: Record<string, string>; model: string; cached: boolean }>(
+      `/cases/${caseId}/translation${qs({ lang })}`),
   users: () => request<User[]>("/users"),
   addUser: (body: { username: string; full_name: string; role: Role; password: string }) =>
     request<User>("/users", { method: "POST", body: JSON.stringify(body) }),

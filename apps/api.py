@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -417,6 +417,32 @@ class WarningIn(BaseModel):
     lang: Literal["uz", "ru"] = "uz"
 
 
+@app.get("/cases/{case_id}/translation")
+def case_translation(case_id: int, lang: Literal["uz", "ru"] = "uz", user: dict = Depends(current_user)):
+    """Вывод и пояснения AI-юриста на языке интерфейса (перевод Haiku, кэшируется на разбор и язык)."""
+    store = _store()
+    card = store.get_case(case_id)
+    if card is None:
+        raise HTTPException(404, "case not found")
+    an, aid = card["analysis"], card["case"]["analysis_id"]
+    if not an or not aid:
+        raise HTTPException(404, "no analysis")
+    cached = store.get_translation(aid, lang)
+    if cached:
+        return cached | {"cached": True}
+    if state["analyzer"].llm is None:
+        raise HTTPException(503, "LLM is not configured")
+    from reklama.llm import translate_analysis
+
+    expl = {v["category"]: v["explanation"] for v in an.get("violations", []) if v.get("explanation") and v["status"] != "clean"}
+    try:
+        res = translate_analysis(state["analyzer"].llm.client, an.get("summary") or "", expl, lang)
+    except Exception as e:
+        raise HTTPException(502, f"LLM error: {type(e).__name__}")
+    store.save_translation(aid, lang, res)
+    return res | {"cached": False}
+
+
 @app.post("/cases/{case_id}/warning")
 def draft_warning(case_id: int, w: WarningIn, user: dict = Depends(current_user)):
     store = _store()
@@ -435,6 +461,55 @@ def draft_warning(case_id: int, w: WarningIn, user: dict = Depends(current_user)
         raise HTTPException(502, f"LLM error: {type(e).__name__}")
     wid = store.add_warning(case_id, w.lang, text, model, _actor(user))
     return {"id": wid, "lang": w.lang, "text": text, "model": model}
+
+
+# ---------- выгрузка для Комитета (CSV для Excel: «;», UTF-8 с BOM) ----------
+STATE_RU = {"new": "новый", "confirmed": "подтверждён", "rejected": "отклонён", "expert": "на экспертизе"}
+AI_RU = {"violation": "признаки нарушения", "review": "на проверку", "clean": "нарушений не выявлено"}
+
+
+def _csv(name: str, header: list[str], rows: list[list]) -> StreamingResponse:
+    import csv
+    import io
+
+    buf = io.StringIO()
+    buf.write("\ufeff")  # BOM: Excel открывает UTF-8 с кириллицей и узбекскими буквами без «кракозябр»
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(header)
+    w.writerows(rows)
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/export/cases.csv")
+def export_cases(state: Literal["confirmed", "expert", "new", "rejected", "all"] = "confirmed",
+                 user: dict = Depends(current_user)):
+    """Реестр кейсов: решение, источник, категории, статьи, штраф ст. 47, цитаты, контакты — для отчёта Комитета."""
+    rows = _store().export_cases(None if state == "all" else (state,))
+    cat_name = {c.id: c.name_ru for c in CATEGORIES}
+    _store().log(_actor(user), "export_cases", None, state=state, rows=len(rows))
+    return _csv(f"reklama_guard_cases_{state}.csv",
+                ["Кейс №", "Состояние", "Решение принял", "Дата решения", "Источник", "Канал", "Ссылка", "Дата публикации",
+                 "Категории", "Статьи ЗРУ-776", "Штраф, БРВ (ст. 47)", "Вывод AI", "Риск", "Цитаты-доказательства",
+                 "Вывод AI-юриста", "Комментарий инспектора", "Контакты рекламодателя", "Копий рекламы"],
+                [[r["case_id"], STATE_RU.get(r["state"], r["state"]), r["decided_by"] or "", r["decided_at"] or "",
+                  r["source"] or "", r["channel"] or "", r["url"] or "", r["date"] or "",
+                  ", ".join(cat_name.get(x, x) for x in r["categories"]), ", ".join(map(str, r["articles"])),
+                  r["fine_brv"] or "", AI_RU.get(r["ai_status"], r["ai_status"]), f"{round((r['risk'] or 0) * 100)}%",
+                  " | ".join(r["quotes"]), r["summary"], r["note"], ", ".join(r["contacts"]), r["copies"]] for r in rows])
+
+
+@app.get("/export/blocking.csv")
+def export_blocking(user: dict = Depends(current_user)):
+    """«Пакет на блокировку»: реклама азартных игр и ставок (ст. 46) — ресурсы, контакты, доказательства."""
+    rows = _store().export_cases(("confirmed", "expert", "new"), category="gambling", violation_only=True)
+    _store().log(_actor(user), "export_blocking", None, rows=len(rows))
+    return _csv("reklama_guard_blocking_art46.csv",
+                ["Кейс №", "Состояние", "Канал / ресурс", "Ссылка на материал", "Дата", "Контакты (боты, сайты, телефоны)",
+                 "Цитаты-доказательства", "Основание", "Вывод AI-юриста"],
+                [[r["case_id"], STATE_RU.get(r["state"], r["state"]), r["channel"] or r["source"] or "", r["url"] or "",
+                  r["date"] or "", ", ".join(r["contacts"]), " | ".join(r["quotes"]),
+                  "ст. 46 ЗРУ-776: реклама азартных и основанных на риске игр запрещена", r["summary"]] for r in rows])
 
 
 # ---------- аналитика и связи ----------

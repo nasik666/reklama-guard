@@ -108,6 +108,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at TEXT NOT NULL, expires_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS translations (      -- перевод вывода AI-юриста на язык интерфейса (кэш)
+    analysis_id INTEGER NOT NULL, lang TEXT NOT NULL,
+    result_json TEXT NOT NULL, model TEXT, created_at TEXT NOT NULL,
+    PRIMARY KEY (analysis_id, lang)
+);
+
 CREATE TABLE IF NOT EXISTS tv_segments (       -- эфир телеканала: передачи и рекламные ролики
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source_id INTEGER NOT NULL,
@@ -312,6 +318,57 @@ class AccountsMixin:
                 raise ValueError("source already exists")
             self._log(c, actor, "source_added", None, kind=kind, target=target)
             return dict(c.execute("SELECT * FROM sources WHERE id=?", (cur.lastrowid,)).fetchone())
+
+    # ---------- выгрузка для Комитета ----------
+    def export_cases(self, states: tuple[str, ...] | None = ("confirmed",), category: str | None = None,
+                     violation_only: bool = False) -> list[dict]:
+        """Реестр кейсов для выгрузки: решение, источник, категории, статьи, штраф ст. 47, доказательства, контакты.
+        category — только кейсы с этой категорией (по решению инспектора, иначе по AI). Демо-посты не выгружаются."""
+        where, args = ["p.id NOT LIKE 'demo-%'"], []
+        if states:
+            where.append(f"c.state IN ({','.join('?' * len(states))})"); args += list(states)
+        if violation_only:
+            where.append("(c.state='confirmed' OR c.ai_status='violation')")
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT c.*, p.source, p.channel, p.url, p.date, p.text, p.dup_of, a.result_json FROM cases c"
+                " JOIN posts p ON p.id=c.post_id LEFT JOIN analyses a ON a.id=c.analysis_id"
+                f" WHERE {' AND '.join(where)} ORDER BY c.id", args).fetchall()
+            out = []
+            for r in rows:
+                cats = json.loads(r["final_categories"]) if r["final_categories"] else json.loads(r["categories"] or "[]")
+                if category and category not in cats:
+                    continue
+                an = json.loads(r["result_json"]) if r["result_json"] else {}
+                quotes = []
+                for v in an.get("violations", []):
+                    if v.get("status") != "clean" and v.get("category") in cats:
+                        quotes += [e["quote"] for e in v.get("evidence", []) if e.get("quote") and e.get("source") != "ml"]
+                ents = c.execute("SELECT kind, value FROM entities WHERE post_id=?", (r["post_id"],)).fetchall()
+                root = r["dup_of"] or r["post_id"]
+                copies = c.execute("SELECT COUNT(*) FROM posts WHERE (id=? OR dup_of=?) AND id<>?",
+                                   (root, root, r["post_id"])).fetchone()[0]
+                out.append({
+                    "case_id": r["id"], "state": r["state"], "decided_by": r["decided_by"], "decided_at": r["decided_at"],
+                    "source": r["source"], "channel": r["channel"], "url": r["url"], "date": r["date"],
+                    "categories": cats, "articles": sorted({a for x in cats if x in BY_ID for a in BY_ID[x].articles}),
+                    "fine_brv": max((FINE_BRV.get(x, DEFAULT_FINE_BRV) for x in cats), default=None) if cats else None,
+                    "ai_status": r["ai_status"], "risk": r["risk_score"], "summary": an.get("summary") or "",
+                    "quotes": list(dict.fromkeys(quotes))[:5], "note": r["decision_note"] or "",
+                    "contacts": [("+" if k == "phone" else "@" if k == "telegram" else "") + v for k, v in ents],
+                    "copies": copies, "text": r["text"][:500]})
+        return out
+
+    # ---------- перевод вывода AI ----------
+    def get_translation(self, analysis_id: int, lang: str) -> dict | None:
+        with self._conn() as c:
+            r = c.execute("SELECT result_json FROM translations WHERE analysis_id=? AND lang=?", (analysis_id, lang)).fetchone()
+        return json.loads(r[0]) if r else None
+
+    def save_translation(self, analysis_id: int, lang: str, result: dict) -> None:
+        with self._conn() as c:
+            c.execute("INSERT OR REPLACE INTO translations(analysis_id, lang, result_json, model, created_at) VALUES (?,?,?,?,?)",
+                      (analysis_id, lang, json.dumps(result, ensure_ascii=False), result.get("model"), _now()))
 
     # ---------- телеэфир ----------
     def add_tv_segments(self, source_id: int, segs: list[dict]) -> int:

@@ -233,3 +233,41 @@ class LLMAnalyzer:
         if resp.stop_reason == "refusal":
             return ""
         return "\n".join(b.text for b in resp.content if b.type == "text").strip()
+
+
+# ---------- перевод вывода AI-юриста (интерфейс на узбекском) ----------
+TRANSLATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "items": {"type": "array", "items": {"type": "object", "properties": {"key": {"type": "string"}, "text": {"type": "string"}},
+                                             "required": ["key", "text"], "additionalProperties": False}},
+    },
+    "required": ["summary", "items"],
+    "additionalProperties": False,
+}
+_LANG_NAME = {"uz": "узбекский язык, латиница (o'zbek tili, lotin yozuvi; апострофы o' g')", "ru": "русский язык"}
+
+
+def translate_analysis(client: anthropic.Anthropic, summary: str, explanations: dict[str, str], lang: str,
+                       model: str = TRIAGE_MODEL) -> dict:
+    """Перевести вывод и пояснения AI-юриста на язык интерфейса дешёвой моделью. Цитаты из рекламы, номера статей,
+    названия и цифры не меняются. Возвращает summary, explanations {категория: текст}, model, usage."""
+    if lang not in _LANG_NAME:
+        raise ValueError(f"lang must be one of {list(_LANG_NAME)}")
+    payload = json.dumps({"summary": summary, "items": [{"key": k, "text": v} for k, v in explanations.items()]},
+                         ensure_ascii=False)
+    resp = client.beta.messages.create(
+        model=model,
+        max_tokens=4000,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": TRANSLATE_SCHEMA}},
+        system=("Ты переводчик юридических текстов для инспекторов Комитета по конкуренции Узбекистана. "
+                f"Переведи значения summary и text на {_LANG_NAME[lang]}. Ключи key не меняй. Номера статей, названия "
+                "компаний и брендов, цифры, суммы и валюты сохрани. Цитаты из рекламы в кавычках «…» оставь как в "
+                "оригинале, не переводи. Стиль — официально-деловой, кратко."),
+        messages=[{"role": "user", "content": payload}],
+    )
+    data = json.loads(next(b.text for b in resp.content if b.type == "text"))
+    u = resp.usage
+    return {"summary": data["summary"], "explanations": {i["key"]: i["text"] for i in data["items"]},
+            "model": resp.model, "usage": {"input": u.input_tokens, "output": u.output_tokens}}
