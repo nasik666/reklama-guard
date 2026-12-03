@@ -877,13 +877,17 @@ class Store(AccountsMixin):
 
     # ---------- аналитика ----------
     def stats(self) -> dict:
+        """Аналитика по реальным данным: демо-посты (id «demo-…», синтетика Instagram/OLX/ТВ) в цифры не входят,
+        их количество отдаётся отдельно в «demo»."""
+        real = "p.id NOT LIKE 'demo-%'"
         with self._conn() as c:
             one = lambda sql, *a: c.execute(sql, a).fetchone()[0]  # noqa: E731
-            by_state = {r[0]: r[1] for r in c.execute("SELECT state, COUNT(*) FROM cases GROUP BY state")}
-            by_ai = {r[0]: r[1] for r in c.execute("SELECT ai_status, COUNT(*) FROM cases GROUP BY ai_status")}
+            cj = f"FROM cases c JOIN posts p ON p.id=c.post_id WHERE {real}"
+            by_state = {r[0]: r[1] for r in c.execute(f"SELECT c.state, COUNT(*) {cj} GROUP BY c.state")}
+            by_ai = {r[0]: r[1] for r in c.execute(f"SELECT c.ai_status, COUNT(*) {cj} GROUP BY c.ai_status")}
             by_cat = {r[0]: r[1] for r in c.execute(
-                "SELECT j.value, COUNT(*) FROM cases c, json_each(c.categories) j WHERE c.state<>'rejected'"
-                " GROUP BY j.value ORDER BY 2 DESC")}
+                f"SELECT j.value, COUNT(*) FROM cases c JOIN posts p ON p.id=c.post_id, json_each(c.categories) j"
+                f" WHERE {real} AND c.state<>'rejected' GROUP BY j.value ORDER BY 2 DESC")}
             is_ad = f"CASE WHEN c.id IS NOT NULL OR {AD_LIKE} THEN 1 ELSE 0 END"
             # по каналам: сколько собрано, похоже на рекламу, разобрано AI, ждёт решения, решено
             by_channel = [dict(r) for r in c.execute(
@@ -891,25 +895,27 @@ class Store(AccountsMixin):
                 " COUNT(c.id) AS reviewed, COALESCE(SUM(c.state='new'), 0) AS waiting,"
                 " COALESCE(SUM(c.state IN ('confirmed','rejected','expert')), 0) AS decided,"
                 " COALESCE(SUM(c.state='confirmed'), 0) AS confirmed"
-                " FROM posts p LEFT JOIN cases c ON c.post_id=p.id"
+                f" FROM posts p LEFT JOIN cases c ON c.post_id=p.id WHERE {real}"
                 " GROUP BY p.channel ORDER BY ad_like DESC, reviewed DESC, posts DESC LIMIT 30")]
             by_day = [dict(r) for r in c.execute(
                 f"SELECT substr(COALESCE(p.date, p.collected_at), 1, 10) AS day, COUNT(*) AS posts, SUM({is_ad}) AS ads,"
-                " COUNT(c.id) AS cases FROM posts p LEFT JOIN cases c ON c.post_id=p.id GROUP BY day ORDER BY day")]
+                f" COUNT(c.id) AS cases FROM posts p LEFT JOIN cases c ON c.post_id=p.id WHERE {real}"
+                " GROUP BY day ORDER BY day")]
             untouched = one(f"SELECT COUNT(*) FROM posts p LEFT JOIN cases c ON c.post_id=p.id"
-                            f" WHERE c.id IS NULL AND ({AD_LIKE})")
+                            f" WHERE c.id IS NULL AND ({AD_LIKE}) AND {real}")
             costs = [cost_usd(m, json.loads(u)) for m, u in c.execute(
                 "SELECT llm_model, json_extract(result_json, '$.llm_usage') FROM analyses"
                 " WHERE stage='full' AND json_extract(result_json, '$.llm_usage') IS NOT NULL")]
-            posts = one("SELECT COUNT(*) FROM posts")
+            posts = one(f"SELECT COUNT(*) FROM posts p WHERE {real}")
+            demo = {r[0]: r[1] for r in c.execute("SELECT source, COUNT(*) FROM posts WHERE id LIKE 'demo-%' GROUP BY source")}
             # состояние проверок по всем постам: статус кейса или предварительной оценки; «не реклама» — без признаков
             breakdown = {r[0]: r[1] for r in c.execute(
                 f"SELECT CASE WHEN c.id IS NULL AND NOT ({AD_LIKE}) THEN 'not_ad'"
                 " ELSE COALESCE(c.ai_status, pa.status, 'clean') END AS k, COUNT(*) FROM posts p"
                 " LEFT JOIN cases c ON c.post_id=p.id"
                 " LEFT JOIN analyses pa ON pa.id=(SELECT id FROM analyses WHERE post_id=p.id AND stage IN ('prelim','triage')"
-                " ORDER BY id DESC LIMIT 1) GROUP BY k")}
-        costs = [x for x in costs if x]
+                f" ORDER BY id DESC LIMIT 1) WHERE {real} GROUP BY k")}
+        costs = [x for x in costs if x]  # стоимость — по всем разборам: деньги тратятся и на демо
         cases = sum(by_state.values())
         confirmed, rejected, expert = (by_state.get(k, 0) for k in ("confirmed", "rejected", "expert"))
         decided = confirmed + rejected
@@ -929,6 +935,7 @@ class Store(AccountsMixin):
             # доля подтверждённых среди решённых — живая precision системы глазами инспектора
             "inspector_precision": round(confirmed / decided, 3) if decided else None,
             "decided": decided,
+            "demo": {"posts": sum(demo.values()), "by_source": demo},
         }
 
     def top_links(self, min_channels: int = 2, limit: int = 30) -> list[dict]:

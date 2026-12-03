@@ -181,6 +181,7 @@ const ru = {
     showAll: "Показать все",
     showLess: "Свернуть",
     showAllCats: "Показать все категории",
+    demoExcluded: (n: number) => `Только реальные данные · ${n} демо-постов не учтено`,
   },
   links: {
     title: "Связи нарушителей",
@@ -475,6 +476,7 @@ const uz: Strings = {
     showAll: "Hammasini ko'rsatish",
     showLess: "Yig'ish",
     showAllCats: "Barcha toifalarni ko'rsatish",
+    demoExcluded: (n: number) => `Faqat haqiqiy ma'lumotlar · ${n} ta demo post hisobga olinmagan`,
   },
   links: {
     title: "Qoidabuzarlar aloqalari",

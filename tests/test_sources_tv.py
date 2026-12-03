@@ -163,3 +163,11 @@ def test_youtube_channel_by_handle_official_feed(tmp_path):
     assert "1xBet" in p["text"] and p["views"] == 45210 and p["source"] == "youtube" and Path(p["photo_path"]).exists()
     assert store.get_source(src["id"])["title"] == "ZO'R TV"
     assert store.add_source("youtube", "UCFVnOdIXSURzhSQLQhrILWQ", None, 60, "t")["target"] == "UCFVnOdIXSURzhSQLQhrILWQ"
+
+
+def test_stats_exclude_demo_posts(tmp_path):
+    store = Store(tmp_path / "st.db")
+    store.add_posts([{"id": "tg-a-1", "channel": "a", "text": "Kvartira 50 000 $ dan, tel +998 90 111 22 33"}])
+    store.add_posts(demo.olx_listings("iphone", 0, n=3))
+    st = store.stats()
+    assert st["posts"] == 1 and st["demo"]["posts"] == 3 and st["demo"]["by_source"] == {"olx": 3}

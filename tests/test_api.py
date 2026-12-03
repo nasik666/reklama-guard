@@ -304,6 +304,7 @@ def test_dashboard_funnel_and_ai_cost(app_env):
         "input": 2000, "output": 1000, "cache_read": 18000}), 4)
     assert abs(cost_usd("claude-opus-5-5", {"input": 1_000_000}) - 4.0) < 1e-9 and cost_usd("unknown", {"input": 1}) is None
     assert sum(st["status_breakdown"].values()) == st["posts"] == 3 and st["status_breakdown"]["not_ad"] == 1  # погода
+    assert st["demo"]["posts"] == 0
     ch = {r["channel"]: r for r in st["by_channel"]}
     assert ch["ch_a"]["ad_like"] == 1 and ch["ch_a"]["decided"] == 1 and ch["ch_b"]["waiting"] == 0
 

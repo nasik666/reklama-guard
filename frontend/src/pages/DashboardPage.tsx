@@ -287,7 +287,12 @@ export function DashboardPage() {
   const cats = Object.entries(st.by_category).filter(([id]) => id !== "language_requirement");
   return (
     <div className="space-y-4">
-      <PageHeader title={s.dash.title} subtitle={s.dash.subtitle} />
+      <PageHeader title={s.dash.title} subtitle={s.dash.subtitle}
+        right={st.demo && st.demo.posts > 0 ? (
+          <span title={s.sources.demoHint} className="rounded-full bg-violet-bg px-3 py-1 text-xs font-medium text-violet">
+            {s.dash.demoExcluded(st.demo.posts)}
+          </span>
+        ) : undefined} />
       <KpiRow st={st} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <Card title={s.dash.byDay}><DayColumns data={st.by_day.slice(-30)} /></Card>

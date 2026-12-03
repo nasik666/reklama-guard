@@ -441,7 +441,10 @@ def draft_warning(case_id: int, w: WarningIn, user: dict = Depends(current_user)
 @app.get("/stats")
 def stats(user: dict = Depends(current_user)):
     s = _store()
-    return s.stats() | {"sources": len(s.list_sources()), "feed": s.feed_counts(),
+    # реальные источники: демо (Instagram без токена, OLX и ТВ в демо-режиме) в счёт не идут
+    real_src = [x for x in s.list_sources() if not (DEMO_SOURCES and (x["kind"] in ("olx", "tv")
+                or (x["kind"] == "instagram" and not instagram.configured())))]
+    return s.stats() | {"sources": len(real_src), "feed": s.feed_counts(),
                         "ai_used_today": s.ai_reviews_today(), "ai_daily_limit": AI_DAILY_LIMIT}
 
 
