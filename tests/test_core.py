@@ -213,3 +213,8 @@ def test_review_only_capped_even_with_confident_llm():
         LLMViolation("real_estate_registry", "от застройщика", "проверить реестр", [], 0.9)], is_ad=True, model="m")
     res = an.analyze("Квартиры от застройщика на котловане")
     assert res.status == "review"
+
+
+def test_fix_mixed_script_in_uzbek_translation():
+    from reklama.llm import fix_mixed_script
+    assert fix_mixed_script("isitувchi paypoqlar «Варикоз Наски»") == "isituvchi paypoqlar «Варикоз Наски»"

@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from dataclasses import dataclass, field
 
 import anthropic
@@ -236,6 +237,18 @@ class LLMAnalyzer:
 
 
 # ---------- перевод вывода AI-юриста (интерфейс на узбекском) ----------
+_MIXED_WORD = re.compile(r"[\w'ʻʼ‘’]+")
+_CYR = re.compile(r"[А-Яа-яЁёЎўҚқҒғҲҳ]")
+_LAT = re.compile(r"[A-Za-z]")
+
+
+def fix_mixed_script(text: str) -> str:
+    """Модель иногда вставляет кириллицу в узбекское слово на латинице («isitувchi»). Такие слова переводим в
+    латиницу; слова целиком на кириллице (цитаты из рекламы) не трогаем."""
+    from .normalize import cyr_to_lat
+    return _MIXED_WORD.sub(lambda m: cyr_to_lat(m.group(0)) if _CYR.search(m.group(0)) and _LAT.search(m.group(0))
+                           else m.group(0), text)
+
 TRANSLATE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -269,5 +282,6 @@ def translate_analysis(client: anthropic.Anthropic, summary: str, explanations: 
     )
     data = json.loads(next(b.text for b in resp.content if b.type == "text"))
     u = resp.usage
-    return {"summary": data["summary"], "explanations": {i["key"]: i["text"] for i in data["items"]},
+    fix = fix_mixed_script if lang == "uz" else (lambda t: t)
+    return {"summary": fix(data["summary"]), "explanations": {i["key"]: fix(i["text"]) for i in data["items"]},
             "model": resp.model, "usage": {"input": u.input_tokens, "output": u.output_tokens}}
